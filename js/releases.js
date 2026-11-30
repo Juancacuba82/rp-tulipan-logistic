@@ -34,6 +34,11 @@
         };
 
         window.loadReleaseToEdit = function (idx) {
+            const role = (window.currentUserRole || '').toLowerCase().trim();
+            if (role !== 'admin') {
+                alert('Only an administrator can modify an existing release.');
+                return;
+            }
             if (!window.currentReleases[idx]) return;
             const row = window.currentReleases[idx];
             editingReleaseId = row[15]; // DB UUID
@@ -303,6 +308,8 @@
                 }
                 const originalIdx = currentReleases.indexOf(rowData);
                 tr.onclick = (e) => {
+                    const role = (window.currentUserRole || '').toLowerCase().trim();
+                    if (role !== 'admin') return;
                     const relId = rowData[15];
                     const isAlreadySelected = window.selectedReleaseIds.includes(relId);
                     const isOnlySelected = window.selectedReleaseIds.length === 1 && isAlreadySelected;
@@ -742,6 +749,10 @@
             const role = (window.currentUserRole || '').toLowerCase().trim();
             if (role === 'student') {
                 alert("Students cannot modify or create releases.");
+                return;
+            }
+            if (editingReleaseId && role !== 'admin') {
+                alert('Only an administrator can modify an existing release.');
                 return;
             }
             const relNo = document.getElementById('rel-no-releases').value;

@@ -348,6 +348,10 @@ async function addRelease(releaseData) {
 
 async function updateRelease(id, updateData) {
     if (!checkStudentPermission('releases', 'update')) return null;
+    if (!isAdmin()) {
+        alert('Only an administrator can modify an existing release.');
+        return null;
+    }
     let { data, error } = await db.from('releases').update(updateData).eq('id', id).select();
     if (error && updateData && updateData.used_grade !== undefined && isMissingUsedGradeColumn(error)) {
         const fallback = { ...updateData };

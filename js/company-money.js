@@ -623,14 +623,6 @@
                 if (id !== 'rpt_sales' && id !== 'rpt_yard' && id !== 'contractors') {
                     inRows.forEach(r => {
                         inHtml += row(r.label, money(r.amount) + (entered > 0 ? '<span class="cm-kv-pct">' + pctOf(r.amount, entered) + '%</span>' : ''));
-                        const haulNote = (r.label === 'Transport RP' && (incomes.haulTulipan || 0) > 0)
-                            ? incomes.haulTulipan
-                            : (r.label === 'JR Super Crane' && (incomes.haulJr || 0) > 0)
-                                ? incomes.haulJr
-                                : 0;
-                        if (haulNote) {
-                            inHtml += row('Includes internal hauls', money(haulNote) + '<span class="cm-kv-pct">already in</span>');
-                        }
                     });
                 }
                 if (entered > 0) inHtml += row('Total in', money(entered) + '<span class="cm-kv-pct">100%</span>', 'cm-kv-total');
