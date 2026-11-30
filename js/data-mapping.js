@@ -200,7 +200,7 @@
                 t.s_cash || false,          // 48
                 t.take_tax || false,        // 49 (Persisted per order)
                 t.tax_percent || 0,         // 50 (Persisted per order)
-                t.hide_amounts || false,    // 51 (NEW: Hides billing summary on receipt)
+                t.hide_amounts || false,    // 51 show prices & totals on receipt
                 t.st_tax || 'PEND',          // 52
                 t.qty || 1,                  // 53
                 t.signature || '',           // 54
@@ -248,7 +248,8 @@
                 window.parseNeedsDeliveryProof(t.needs_delivery_proof, true), // 93
                 t.driver_stop_done_at || '', // 94
                 t.updated_by || '',          // 95
-                (typeof t.edit_log === 'string' ? t.edit_log : JSON.stringify(t.edit_log || [])) // 96
+                (typeof t.edit_log === 'string' ? t.edit_log : JSON.stringify(t.edit_log || [])), // 96
+                t.receipt_total_only === true || t.receipt_total_only === 'true' // 97 receipt: total only, no line items
             ];
         }
 
@@ -307,6 +308,7 @@
                 take_tax: row[49] === true || row[49] === 'true',
                 tax_percent: parseFloat(row[50]) || 0,
                 hide_amounts: row[51] === true || row[51] === 'true',
+                receipt_total_only: row[97] === true || row[97] === 'true',
                 st_tax: row[52],
                 qty: parseInt(row[53]) || 1,
                 signature: row[54] || '',

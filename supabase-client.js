@@ -266,16 +266,37 @@ async function getActivityLogs(limit = 100) {
 
 
 
+function isMissingReceiptTotalOnlyColumn(error) {
+    const msg = `${error?.message || ''} ${error?.details || ''} ${error?.hint || ''}`.toLowerCase();
+    const code = (error?.code || '').toString();
+    return code === 'PGRST204' || (msg.includes('receipt_total_only') && (msg.includes('column') || msg.includes('schema') || msg.includes('could not find')));
+}
+
 async function addTrip(tripData) {
     if (!checkStudentPermission('calendar', 'create')) return null;
-    const { data, error } = await db.from('trips').insert([tripData]);
+    let { data, error } = await db.from('trips').insert([tripData]);
+    if (error && tripData && tripData.receipt_total_only !== undefined && isMissingReceiptTotalOnlyColumn(error)) {
+        const fallback = { ...tripData };
+        delete fallback.receipt_total_only;
+        const retry = await db.from('trips').insert([fallback]);
+        data = retry.data;
+        error = retry.error;
+    }
     if (error) { console.error('Error adding trip:', error); throw error; }
     return data;
 }
 
 async function updateTrip(tripId, updateData) {
     if (!checkStudentPermission('calendar', 'update')) return null;
-    const { data, error } = await db.from('trips').update(updateData).eq('trip_id', tripId);
+    let { data, error } = await db.from('trips').update(updateData).eq('trip_id', tripId);
+    if (error && updateData && updateData.receipt_total_only !== undefined && isMissingReceiptTotalOnlyColumn(error)) {
+        const fallback = { ...updateData };
+        delete fallback.receipt_total_only;
+        const retry = await db.from('trips').update(fallback).eq('trip_id', tripId);
+        data = retry.data;
+        error = retry.error;
+        console.warn('[Trips] receipt_total_only column missing — run supabase-receipt-total-only.sql');
+    }
     if (error) { console.error('Error updating trip:', error); throw error; }
     if (window.logActivity) window.logActivity("UPDATED_RECORD", `[${new Date().toLocaleString()}] Modificó Viaje ID: ${tripId}`);
     return data;

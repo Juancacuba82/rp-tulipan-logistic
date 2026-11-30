@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', function () {
             document.activeElement.blur();
         }
     }, { passive: true });
+    if (window.syncReceiptVisUi) window.syncReceiptVisUi();
 });
 
 // --- UI STATE FOR TRIP ENTRY ---
@@ -82,7 +83,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 // Every cached pool must be updated or Billing keeps showing stale debt.
                 const fieldMap = {
                     'st_yard': 30, 'st_rent': 31, 'st_rate': 32, 'st_sales': 33, 'st_amount': 34,
-                    'take_tax': 49, 'st_tax': 52,
+                    'take_tax': 49, 'st_tax': 52, 'hide_amounts': 51, 'receipt_total_only': 97,
                     'status': 41, 'paid': 34, // approximate
                     'st_trans_extra': 83, 'xe_cash': 84
                 };
@@ -113,6 +114,14 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             }
         }
         window.syncImmediate = syncImmediate;
+
+        window.syncReceiptVisUi = function () {
+            const show = document.getElementById('in-hideamounts');
+            const totalOnly = document.getElementById('in-receipt-total-only');
+            if (!show || !totalOnly) return;
+            totalOnly.disabled = !show.checked;
+            if (totalOnly.parentElement) totalOnly.parentElement.style.opacity = show.checked ? '1' : '0.45';
+        };
 
         function patchNeedsProofLocal(tripId, needed) {
             [window.currentTrips, window.allTripsUnfiltered, window.docsTripsCache, window.combinedBillingTrips]
@@ -1406,6 +1415,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 else editLog[editLog.length - 1] = stamp;
                 if (editLog.length > 25) editLog = editLog.slice(-25);
                 rowData[96] = JSON.stringify(editLog);
+                rowData[97] = !!document.getElementById('in-receipt-total-only')?.checked;
                 const oldTripDate = prevCashRow ? String(prevCashRow[1] || '').split('T')[0] : '';
                 const newTripDate = String(rowData[1] || '').split('T')[0];
                 if (oldTripDate && newTripDate && oldTripDate !== newTripDate) {
@@ -1530,7 +1540,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 masterPayload.move_to_yard = isMoveToYard;
                 
                 let { error: masterErr } = await db.from('trips').update(masterPayload).eq('trip_id', finalTripId);
-                if (masterErr && /cash_collector|driver_cash_held|order_pdf_url|order_pdf_name|order_pdf_signatures|trans_extras|st_trans_extra|xe_cash|driver_started|stop_pay|used_grade|route_stop|needs_delivery_proof|driver_stop_done|updated_by|edit_log/i.test(masterErr.message || '')) {
+                if (masterErr && /cash_collector|driver_cash_held|order_pdf_url|order_pdf_name|order_pdf_signatures|trans_extras|st_trans_extra|xe_cash|driver_started|stop_pay|used_grade|route_stop|needs_delivery_proof|driver_stop_done|updated_by|edit_log|receipt_total_only/i.test(masterErr.message || '')) {
                     console.warn('[Trips] Missing columns — run the matching SQL migration', masterErr.message);
                     delete masterPayload.cash_collector;
                     delete masterPayload.driver_cash_held;
@@ -1553,6 +1563,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     delete masterPayload.driver_stop_done_at;
                     delete masterPayload.updated_by;
                     delete masterPayload.edit_log;
+                    delete masterPayload.receipt_total_only;
                     const retry = await db.from('trips').update(masterPayload).eq('trip_id', finalTripId);
                     masterErr = retry.error;
                 }
@@ -2000,7 +2011,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const checks = [
                 'in-flag1', 'in-flag2', 'in-flag3', 'in-yardpaid', 'in-rentpaid',
                 'in-ratepaid', 'in-salespaid', 'in-amountpaid', 'in-yard-cash',
-                'in-rate-cash', 'in-sales-cash', 'in-showtax', 'in-hideamounts', 'in-taxpaid',
+                'in-rate-cash', 'in-sales-cash', 'in-showtax', 'in-hideamounts', 'in-receipt-total-only', 'in-taxpaid',
                 'in-sendemail', 'in-move-to-yard', 'in-move-to-rentals',
                 'in-trans-extrapaid', 'in-trans-extra-cash'
             ];
@@ -2008,6 +2019,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const el = document.getElementById(id);
                 if (el) el.checked = false;
             });
+            if (window.syncReceiptVisUi) window.syncReceiptVisUi();
 
             // Reset deduct-stock to YES by default for new orders
             const deductChkReset = document.getElementById('in-deduct-stock');
@@ -3256,6 +3268,12 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const hv = rowData[51];
                 hideAmts.checked = (hv === true || hv === 'true' || hv === 'YES' || hv === 'on' || hv === 1);
             }
+            const totalOnlyEl = document.getElementById('in-receipt-total-only');
+            if (totalOnlyEl) {
+                const tvOnly = rowData[97];
+                totalOnlyEl.checked = (tvOnly === true || tvOnly === 'true' || tvOnly === 'YES' || tvOnly === 'on' || tvOnly === 1);
+            }
+            if (window.syncReceiptVisUi) window.syncReceiptVisUi();
             const needsProof = document.getElementById('in-needs-proof');
             if (needsProof) {
                 const pv = rowData[93];

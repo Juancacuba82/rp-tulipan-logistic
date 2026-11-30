@@ -2589,15 +2589,20 @@
                             </div>
                         </div>
 
-                        <div class="form-group" style="margin-bottom: 20px;">
+                        <div class="form-group">
                             <label class="sidebar-label-btn" style="background: #e2e8f0; color: #1e293b;">Billing on
                                 Receipt</label>
-                            <div style="display:flex; align-items:center; gap:10px;">
-                                <input type="checkbox" id="in-hideamounts"
-                                    style="width:20px; height:20px; cursor:pointer;"
-                                    onchange="syncImmediate('hide_amounts', this.checked)">
-                                <span style="font-size:0.75rem; color:#64748b; font-weight:bold;">Show all prices &
-                                    totals on receipt</span>
+                            <div class="receipt-vis-box">
+                                <label class="receipt-vis-opt">
+                                    <input type="checkbox" id="in-hideamounts"
+                                        onchange="syncImmediate('hide_amounts', this.checked); if (window.syncReceiptVisUi) window.syncReceiptVisUi();">
+                                    <span>Show all prices &amp; totals</span>
+                                </label>
+                                <label class="receipt-vis-opt">
+                                    <input type="checkbox" id="in-receipt-total-only"
+                                        onchange="syncImmediate('receipt_total_only', this.checked)">
+                                    <span>Show only total</span>
+                                </label>
                             </div>
                         </div>
                         <div class="form-group"><label class="sidebar-label-btn">Phone #</label><input type="text"

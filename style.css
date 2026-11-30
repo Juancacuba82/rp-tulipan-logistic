@@ -1421,6 +1421,35 @@ main {
 }
 
 /* Native checkboxes. Safari clips them when text-field padding, border, and width:100% apply. */
+#calendar-view .trip-entry-form .receipt-vis-box {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    min-height: 42px;
+    padding: 4px 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+}
+
+#calendar-view .trip-entry-form .receipt-vis-opt {
+    display: inline-flex !important;
+    flex: none !important;
+    width: auto !important;
+    height: auto !important;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    cursor: pointer;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #64748b;
+    white-space: nowrap;
+}
+
 #calendar-view .trip-entry-form .form-group input[type="checkbox"] {
     flex: 0 0 18px !important;
     width: 18px !important;

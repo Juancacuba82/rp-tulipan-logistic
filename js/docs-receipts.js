@@ -659,7 +659,9 @@
         if (!trip) return '';
         const takeTax = (trip[49] === true || trip[49] === 'true' || trip[49] === 'YES' || trip[49] === 'on' || trip[49] === 1);
         const taxRate = takeTax ? (parseFloat(trip[50]) || 0) : 0;
-        const showBilling = (trip[51] === true || trip[51] === 'true' || trip[51] === 'YES' || trip[51] === 'on' || trip[51] === 1);
+        const flagOn = (v) => (v === true || v === 'true' || v === 'YES' || v === 'on' || v === 1);
+        const showBilling = flagOn(trip[51]);
+        const receiptTotalOnly = flagOn(trip[97]);
 
         const data = {
             date: window.formatDateMMDDYYYY(trip[1]),
@@ -773,7 +775,13 @@
         if (data.takeTax && taxVal > 0) billingRows += `<tr><td>Taxes (${data.taxRate}%)</td><td style="text-align:right;">${bBadge(data.taxStatus)}$${taxVal.toFixed(2)}</td></tr>`;
 
         const canSeeBilling = data.showBilling;
-        let billingSectionHtml = (total > 0 && canSeeBilling) ? `<div class="receipt-section-title">Billing Summary</div><table class="receipt-table"><tbody>${billingRows}</tbody><tfoot><tr class="receipt-total-row"><td>TOTAL DUE</td><td style="text-align:right;">$${totalDue.toFixed(2)}</td></tr></tfoot></table>` : '';
+        let billingSectionHtml = '';
+        if (total > 0 && canSeeBilling) {
+            const totalRow = `<tfoot><tr class="receipt-total-row"><td>TOTAL DUE</td><td style="text-align:right;">$${totalDue.toFixed(2)}</td></tr></tfoot>`;
+            billingSectionHtml = receiptTotalOnly
+                ? `<div class="receipt-section-title">Billing Summary</div><table class="receipt-table">${totalRow}</table>`
+                : `<div class="receipt-section-title">Billing Summary</div><table class="receipt-table"><tbody>${billingRows}</tbody>${totalRow}</table>`;
+        }
 
         const isJR = (options.companyOverride === 'JR SUPER CRANE' || options.companyOverride === 'JR_SUPER_CRANE');
         const collectInfo = (!options.excludePhotos && window.getCollectAtStop) ? window.getCollectAtStop(trip) : null;
