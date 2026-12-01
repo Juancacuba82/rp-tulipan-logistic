@@ -1125,49 +1125,6 @@
             populate(relFilterSel, true);
         }
 
-        // --- STAFF PROFILES LOGIC (For Delivery Calendar Employee Field) ---
-        let currentStaff = [];
-        async function loadStaffProfiles(force = false) {
-            if (!db) return;
-            if (!force && currentStaff && currentStaff.length > 0) {
-                refreshStaffSelects();
-                return;
-            }
-            try {
-                const { data, error } = await db.from('profiles')
-                    .select('email, role')
-                    .in('role', ['admin', 'ADMIN', 'employee', 'EMPLOYEE', 'staff', 'STAFF', 'student', 'STUDENT'])
-                    .order('email');
-                if (error) throw error;
-                currentStaff = data || [];
-                refreshStaffSelects();
-            } catch (err) {
-                console.error("Error loading staff profiles:", err);
-            }
-        }
-        window.loadStaffProfiles = loadStaffProfiles;
-
-        function refreshStaffSelects() {
-            const calSellerSel = document.getElementById('in-seller');
-
-            const populate = (sel, hasAll = false) => {
-                if (!sel) return;
-                const currentVal = sel.value;
-                sel.innerHTML = hasAll ? '<option value="">All Employees</option>' : '<option value="" disabled selected>Select Employee...</option>';
-                currentStaff.forEach(p => {
-                    if (p.email) {
-                        const opt = document.createElement('option');
-                        opt.value = p.email;
-                        opt.textContent = p.email.split('@')[0].toUpperCase();
-                        sel.appendChild(opt);
-                    }
-                });
-                if (currentVal) sel.value = currentVal;
-            };
-
-            populate(calSellerSel);
-        }
-
         function renderSellerManagerList() {
             const container = document.getElementById('seller-list-body');
             if (!container) return;

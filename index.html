@@ -32,14 +32,14 @@
     <script src="./js/driver-cash-wallet.js?v=22"></script>
     <script src="./js/realtime-sync.js?v=9" defer></script>
     <!-- Feature modules: safe to defer since they register on window.* and are called lazily -->
-    <script src="./js/data-managers.js?v=1717" defer></script>
-    <script src="./js/delivery-calendar.js?v=1772" defer></script>
+    <script src="./js/data-managers.js?v=1718" defer></script>
+    <script src="./js/delivery-calendar.js?v=1773" defer></script>
     <script src="./js/driver-settlements.js?v=1720" defer></script>
     <script src="./js/releases.js?v=1705" defer></script>
     <script src="./js/profit-expenses.js?v=1738" defer></script>
     <script src="./js/company-money.js?v=40" defer></script>
 
-    <script src="./js/docs-receipts.js?v=1731" defer></script>
+    <script src="./js/docs-receipts.js?v=1732" defer></script>
     <script src="./js/order-pdf-sign.js?v=4" defer></script>
     <script src="./js/custom-receipts.js?v=6" defer></script>
     <script src="./js/email-service.js?v=11" defer></script>
@@ -2679,12 +2679,6 @@
                         </div>
                         <input type="file" id="in-order-pdf" accept="application/pdf" class="order-pdf-file-input"
                             onchange="handleOrderPdfPick(this)">
-                        <div class="form-group">
-                            <label class="sidebar-label-btn" style="background: #1e293b !important;">Employee</label>
-                            <select id="in-seller">
-                                <option value="">Select Employee...</option>
-                            </select>
-                        </div>
                         <div class="form-group"><label class="sidebar-label-btn">Email</label><input type="email"
                                 id="in-email" placeholder="customer@email.com"></div>
 
@@ -8292,7 +8286,6 @@
                         if (window.loadDeliveryAddressesData) window.loadDeliveryAddressesData();
                         if (window.loadDepotsData) window.loadDepotsData();
                         if (window.loadSellersData) window.loadSellersData();
-                        if (window.loadStaffProfiles) window.loadStaffProfiles();
                         if (window.loadCompaniesData) window.loadCompaniesData();
                         if (window.loadContainerSizesData) window.loadContainerSizesData();
                         if (window.refreshExpenseCategorySelects) window.refreshExpenseCategorySelects();
@@ -8670,7 +8663,7 @@
                     return (row[16] || '').toString().trim();
                 }
             },
-            seller: { id: 'f-seller-cal', get: (row) => (row[61] || '').toString().trim() },
+            seller: { id: 'f-seller-cal', get: (row) => (typeof window.tripCreatorEmail === 'function' ? window.tripCreatorEmail(row) : String(row[60] || row[61] || '').trim()) },
             pickup: { id: 'f-pickup-cal', get: (row) => (row[7] || '').toString().trim() },
             delivery: { id: 'f-delivery-cal', get: (row) => (row[8] || '').toString().trim() },
             zeller: {
@@ -8766,7 +8759,7 @@
             const valCompany = (tr.dataset.companies || rowData[16] || '').toString().trim();
             const valDriver = (tr.dataset.drivers || (rowData[17] || '').toString().trim());
             const valPhone = (rowData[23] || '').toString().trim();
-            const valSeller = (rowData[61] || '').toString().trim();
+            const valSeller = (typeof window.tripCreatorEmail === 'function' ? window.tripCreatorEmail(rowData) : String(rowData[60] || rowData[61] || '').trim());
             const valZeller = CALENDAR_CASCADE_SELECTS.zeller.get(rowData);
 
             const tripStatus = tr.dataset.status || 'PENDING_PAYMENT';

@@ -684,12 +684,14 @@
             showBilling: showBilling,
             driver: (trip[17] && trip[17] !== '---') ? trip[17] : '',
             seller: (() => {
-                const val = trip[61]; // Employee name/email is at index 61
+                const val = (typeof window.tripCreatorEmail === 'function')
+                    ? window.tripCreatorEmail(trip)
+                    : ((trip[60] && trip[60] !== '---') ? trip[60] : trip[61]);
                 if (!val || val === '---') return '';
-                if (!val.includes('@')) return val.toUpperCase(); 
-                const cleanEmail = val.trim().toLowerCase();
+                if (!String(val).includes('@')) return String(val).toUpperCase();
+                const cleanEmail = String(val).trim().toLowerCase();
                 const name = window.globalUserNameMap ? window.globalUserNameMap[cleanEmail] : null;
-                return name || val.split('@')[0].toUpperCase();
+                return name || String(val).split('@')[0].toUpperCase();
             })(),
             notes: (() => {
                 const raw = (trip[25] && trip[25] !== '---') ? String(trip[25]) : '';

@@ -317,6 +317,21 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             return map[raw.toLowerCase()] || map[raw] || raw;
         }
 
+        function tripCreatorEmail(row) {
+            const created = String((row && row[60]) || '').trim();
+            if (created && created !== '---') return created;
+            const emp = String((row && row[61]) || '').trim();
+            return (emp && emp !== '---') ? emp : '';
+        }
+        window.tripCreatorEmail = tripCreatorEmail;
+
+        function tripEmployeeDisplay(row) {
+            const emailVal = tripCreatorEmail(row);
+            if (!emailVal) return '---';
+            const name = window.globalUserNameMap ? window.globalUserNameMap[emailVal.toLowerCase()] : null;
+            return name || (emailVal.includes('@') ? emailVal.split('@')[0].toUpperCase() : emailVal.toUpperCase());
+        }
+
         function showCalendarCautionDialog({ title, message, items, groups, confirmLabel, cancelLabel }) {
             return new Promise((resolve) => {
                 const existing = document.getElementById('calendar-caution-modal');
@@ -1079,7 +1094,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     'in-rate', 'in-paytype', 'in-sales', 'in-collect', 'in-amount', 'in-phone',
                     'in-paiddriver', 'in-note',
                     'in-mode', 'in-rent-price', 'in-sdaterent', 'in-nextdue', 'in-qty',
-                    'in-invoice-sent', 'in-seller'
+                    'in-invoice-sent'
                 ];
 
                 const relSel = document.getElementById('in-release-sel');
@@ -1334,7 +1349,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     document.getElementById('in-showtax')?.checked || false, parseFloat(document.getElementById('in-taxpercent')?.value || '0') || 0,
                     document.getElementById('in-hideamounts')?.checked || false, stTaxVal,
                     newQtyVal, existingSig, existingPhotos, existingSigDriver, 'NO',
-                    containerSource, yardItemId || '', '', document.getElementById('in-seller')?.value || '---', isMoveToYard,
+                    containerSource, yardItemId || '', '', '', isMoveToYard,
                     null, null, // indices 63-64: invoice_last_sent, invoice_reminder_count
                     (document.getElementById('in-booking')?.value || '---').toUpperCase(), // 65: booking_no
                     parseFloat(document.getElementById('in-rate-cash-amt')?.value) || 0, // 66: trans_cash_amt
@@ -1402,6 +1417,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     } catch (creatorFetchErr) { /* keep the cached value */ }
                 }
                 rowData[60] = isExistingOrder ? creatorEmail : (creatorEmail || auditWho);
+                const prevEmployee = prevCashRow && prevCashRow[61] && prevCashRow[61] !== '---'
+                    ? String(prevCashRow[61]).trim() : '';
+                rowData[61] = isExistingOrder ? (prevEmployee || rowData[60] || '---') : (rowData[60] || auditWho);
                 rowData[95] = auditWho;
                 let editLog = [];
                 try {
@@ -2161,7 +2179,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             tr.dataset.statusPending = famHasPending ? 'YES' : 'NO';
             tr.dataset.statusComplete = famHasComplete ? 'YES' : 'NO';
             tr.dataset.moveDates = famMoves.map(m => (m[1] || '').toString().split('T')[0]).filter(Boolean).join('|');
-            tr.dataset.seller = rowData[61] || '';
+            tr.dataset.seller = tripCreatorEmail(rowData);
             tr.dataset.invoiceSent = rowData[57] || 'NO';
             tr.dataset.flagYard = (rowData[12] === 'YES') ? 'YES' : 'NO';
             tr.dataset.flagTransport = (rowData[42] === 'YES') ? 'YES' : 'NO';
@@ -2229,13 +2247,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 rowData[23],          // 20: Phone #
                 (parseFloat(String(rowData[24]).replace(/[$,]/g, '')) || 0) * (parseInt(rowData[53]) || 1), // 21: Paid Driver
                 rowData[25],          // 22: Note
-                (() => {
-                    const emailVal = rowData[61];
-                    if (!emailVal || emailVal === '---') return '---';
-                    const clean = emailVal.trim().toLowerCase();
-                    const name = window.globalUserNameMap ? window.globalUserNameMap[clean] : null;
-                    return name || emailVal.split('@')[0].toUpperCase();
-                })(), // 23: Employee (Seller)
+                tripEmployeeDisplay(rowData), // 23: Employee (creator)
                 rowData[36]           // 24: Email
             ];
 
@@ -3053,7 +3065,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 'in-rate', 'in-paytype', 'in-sales', 'in-collect', 'in-amount', 'in-phone',
                 'in-paiddriver', 'in-note',
                 'in-mode', 'in-rent-price', 'in-sdaterent', 'in-nextdue', 'in-qty',
-                'in-invoice-sent', 'in-seller'
+                'in-invoice-sent'
             ];
 
             fields.forEach((id, i) => {
@@ -3065,8 +3077,6 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     v = rowData[53]; // Qty is index 53
                 } else if (id === 'in-invoice-sent') {
                     v = rowData[57] || 'NO';
-                } else if (id === 'in-seller') {
-                    v = rowData[61] || '---';
                 } else {
                     v = rowData[i + 1];
                 }
@@ -4306,7 +4316,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         tr.dataset.pickups = familyMoves.map(m => (m[7] || '').toString().trim()).filter(Boolean).join('|');
                         tr.dataset.deliveries = familyMoves.map(m => (m[8] || '').toString().trim()).filter(Boolean).join('|');
                         tr.dataset.moveDates = familyMoves.map(m => (m[1] || '').toString().split('T')[0]).filter(Boolean).join('|');
-                        tr.dataset.seller = rowData[61] || '';
+                        tr.dataset.seller = tripCreatorEmail(rowData);
                         tr.dataset.invoiceSent = rowData[57] || 'NO';
                         // Service type flags for filtering
                         tr.dataset.flagYard = (rowData[12] === 'YES' || (typeof rowData[12] === 'string' && rowData[12].startsWith('['))) ? 'YES' : 'NO';
@@ -4405,13 +4415,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                             rowData[23],          // 20: Phone #
                             (parseFloat(String(displayRow[24]).replace(/[$,]/g, '')) || 0) * (parseInt(rowData[53]) || 1), // 21: Paid Driver
                             displayNote,          // 22: Note
-                            (() => {
-                                const emailVal = rowData[61];
-                                if (!emailVal || emailVal === '---') return '---';
-                                const clean = emailVal.trim().toLowerCase();
-                                const name = window.globalUserNameMap ? window.globalUserNameMap[clean] : null;
-                                return name || emailVal.split('@')[0].toUpperCase();
-                            })(), // 23: Employee (Seller)
+                            tripEmployeeDisplay(rowData), // 23: Employee (creator)
                             email                 // 24: Email
                         ];
 
@@ -6295,7 +6299,7 @@ window.duplicateTrip = async function (tripId) {
         clone[57] = 'NO';
         clone[59] = '';
         clone[60] = window.userEmail || '---';
-        clone[61] = '---';
+        clone[61] = clone[60];
         clone[62] = false;
         clone[63] = null;
         clone[64] = 0;
