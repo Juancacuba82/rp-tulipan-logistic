@@ -2502,6 +2502,97 @@
         }
     };
 
+    const COMPANY_STREET = '9804 NW 80th Ave, Hialeah Gardens FL 33016';
+
+    function stampCompanyAddress(root) {
+        const addr = root.querySelector('#mb-company-address');
+        if (!addr) return;
+        if (!addr.textContent.trim()) addr.textContent = COMPANY_STREET;
+        addr.style.display = 'block';
+        addr.style.visibility = 'visible';
+        addr.style.opacity = '1';
+        addr.style.color = '#000000';
+        addr.style.fontSize = '14px';
+        addr.style.lineHeight = '20px';
+        addr.style.height = 'auto';
+        addr.style.overflow = 'visible';
+        addr.style.position = 'static';
+    }
+
+    async function renderInvoicePdf(source, filename) {
+        const prevX = window.scrollX;
+        const prevY = window.scrollY;
+        window.scrollTo(0, 0);
+
+        const host = document.createElement('div');
+        host.style.cssText = 'position:absolute;left:0;top:0;width:800px;background:#ffffff;z-index:1;';
+        const clone = source.cloneNode(true);
+        const actions = clone.querySelector('#mb-actions-container');
+        if (actions) actions.remove();
+        const useOrderBtn = clone.querySelector('#mb-btn-use-order-no');
+        if (useOrderBtn) useOrderBtn.remove();
+        stampCompanyAddress(clone);
+        clone.style.boxSizing = 'border-box';
+        clone.style.width = '800px';
+        clone.style.maxWidth = '800px';
+        clone.style.padding = '28px';
+        clone.style.margin = '0';
+        clone.style.background = '#ffffff';
+        clone.style.overflow = 'visible';
+        host.appendChild(clone);
+        document.body.appendChild(host);
+        await new Promise(r => setTimeout(r, 50));
+
+        try {
+            if (!window.jspdf || typeof html2canvas === 'undefined') {
+                throw new Error('PDF libraries missing');
+            }
+            const canvas = await html2canvas(clone, {
+                scale: 2,
+                useCORS: true,
+                backgroundColor: '#ffffff',
+                x: 0,
+                y: 0,
+                scrollX: 0,
+                scrollY: 0,
+                width: 800,
+                height: clone.scrollHeight,
+                windowWidth: 800,
+                windowHeight: clone.scrollHeight
+            });
+
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait', compress: true });
+            const pageWidth = pdf.internal.pageSize.getWidth();
+            const pageHeight = pdf.internal.pageSize.getHeight();
+            const margin = 28;
+            const imgWidth = pageWidth - margin * 2;
+            const imgHeight = (canvas.height * imgWidth) / canvas.width;
+            const pageContentHeight = pageHeight - margin * 2;
+            const imgData = canvas.toDataURL('image/jpeg', 0.95);
+
+            let heightLeft = imgHeight;
+            let position = margin;
+            pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+            heightLeft -= pageContentHeight;
+            while (heightLeft > 8) {
+                position = margin - (imgHeight - heightLeft);
+                pdf.addPage();
+                pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+                heightLeft -= pageContentHeight;
+            }
+
+            if (filename) {
+                pdf.save(filename);
+                return null;
+            }
+            return pdf.output('blob');
+        } finally {
+            host.remove();
+            window.scrollTo(prevX, prevY);
+        }
+    }
+
     window.downloadFilteredInvoicePDF = async function() {
         const btn = event.currentTarget;
         const origText = btn.innerHTML;
@@ -2510,48 +2601,18 @@
 
         try {
             const container = document.getElementById('mb-invoice-preview');
-            // Hide buttons temporarily
-            const actionsDiv = container.querySelector('div:last-child');
-            actionsDiv.style.display = 'none';
-
-            // Wait a tick for UI update
-            await new Promise(r => setTimeout(r, 100));
-
-            // Ensure html2pdf is available
             if (typeof html2pdf === 'undefined') {
                 alert('Librería html2pdf no encontrada.');
-                actionsDiv.style.display = 'flex';
-                btn.disabled = false;
-                btn.innerHTML = origText;
                 return;
             }
-
+            stampCompanyAddress(container);
             const customer = document.getElementById('bc-f-customer')?.value || 'Customer';
             const invNo = window.currentMasterInvoiceNo || 'INV';
             const filename = `${invNo}_${customer.replace(/[^a-z0-9]/gi, '_')}.pdf`;
-
-            const opt = {
-                margin:       15,
-                filename:     filename,
-                image:        { type: 'jpeg', quality: 0.98 },
-                html2canvas:  { scale: 2, useCORS: true },
-                jsPDF:        { unit: 'pt', format: 'letter', orientation: 'portrait' },
-                pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] }
-            };
-
-            await html2pdf().set(opt).from(container).save();
-
-            // Restore buttons
-            actionsDiv.style.display = 'flex';
-            btn.disabled = false;
-            btn.innerHTML = origText;
-            
+            await renderInvoicePdf(container, filename);
         } catch (e) {
             console.error('Error generating PDF:', e);
             alert('Error generando el PDF.');
-            // Restore actions just in case
-            const actionsDiv = document.getElementById('mb-invoice-preview').querySelector('div:last-child');
-            if (actionsDiv) actionsDiv.style.display = 'flex';
         } finally {
             btn.disabled = false;
             btn.innerHTML = origText;
@@ -2569,29 +2630,9 @@
 
     window.generateMasterInvoiceBlob = async function() {
         const container = document.getElementById('mb-invoice-preview');
-        if (!container) return null;
-
-        // Hide buttons temporarily
-        const actionsDiv = container.querySelector('div:last-child');
-        const origDisplay = actionsDiv ? actionsDiv.style.display : 'flex';
-        if (actionsDiv) actionsDiv.style.display = 'none';
-
-        await new Promise(r => setTimeout(r, 100));
-
-        try {
-            const opt = {
-                margin:       15,
-                image:        { type: 'jpeg', quality: 0.98 },
-                html2canvas:  { scale: 2, useCORS: true },
-                jsPDF:        { unit: 'pt', format: 'letter', orientation: 'portrait' },
-                pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] }
-            };
-
-            const blob = await html2pdf().set(opt).from(container).output('blob');
-            return blob;
-        } finally {
-            if (actionsDiv) actionsDiv.style.display = origDisplay;
-        }
+        if (!container || typeof html2pdf === 'undefined') return null;
+        stampCompanyAddress(container);
+        return renderInvoicePdf(container, null);
     };
 
 })();
