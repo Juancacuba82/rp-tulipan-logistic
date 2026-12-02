@@ -90,32 +90,54 @@ async function getProfile(userId) {
     return data;
 }
 
-// Raw "latest 300 trips" request. Throws on error (callers decide what to do).
-async function fetchLatestTripsRaw() {
-    let query = db
-        .from('trips')
-        .select('*')
-        .or('is_deleted.eq.false,is_deleted.is.null')
-        .order('date', { ascending: false })
-        .limit(300); // LÍMITE AÑADIDO PARA EVITAR ERROR 500 (TIMEOUT)
+// List queries skip photos/signatures. Open the order (or email/PDF) to load them.
+const TRIP_LIST_SELECT = [
+    'trip_id','date','size','n_cont','release_no','order_no','city','pickup_address','delivery_place',
+    'doors_direction','miles','customer','yard_services','yard_rate','price_per_day','date_out','company',
+    'driver','trans_pay','type_payment','sales_price','collect_payment','amount','phone_no','paid_driver',
+    'note','service_mode','monthly_rate','start_date_rent','next_due','st_yard','st_rent','st_rate','st_sales',
+    'st_amount','pending_balance','email','truck_unit','trailer_unit','final_driver_pay','yard_rate_paid',
+    'status','has_trans','has_sales','rel_type','rel_condition','y_cash','r_cash','s_cash','take_tax',
+    'tax_percent','hide_amounts','st_tax','qty','invoice_sent','container_source','yard_item_id','created_by',
+    'closed_by','move_to_yard','invoice_last_sent','invoice_reminder_count','booking_no','trans_cash_amt',
+    'trans_bank_amt','yard_cash_amt','yard_bank_amt','sales_cash_amt','sales_bank_amt','amount_cash_amt',
+    'amount_bank_amt','deduct_stock','invoiced_services','cash_collector','driver_cash_held','order_pdf_url',
+    'order_pdf_name','trans_extras','trans_extras_rate','st_trans_extra','xe_cash','driver_started_at',
+    'driver_started_by','stop_pay_plan','stop_pay_result','stop_pay_result_at','stop_pay_result_by',
+    'used_grade','route_stop','needs_delivery_proof','driver_stop_done_at','updated_by','edit_log',
+    'receipt_total_only','updated_at'
+].join(',');
 
-    // PERFORMANCE: Apply driver-specific filtering at the DB level.
-    // This prevents the driver's phone from downloading the full trips table.
-    // Robert Cortez is excluded from filtering as he needs to see all trips.
+async function runTripsListQuery(buildQuery) {
+    let { data, error } = await buildQuery(TRIP_LIST_SELECT);
+    if (error) {
+        console.warn('[Trips] Compact list query failed, loading full rows:', error.message || error);
+        const retry = await buildQuery('*');
+        data = retry.data;
+        error = retry.error;
+    }
+    if (error) throw error;
+    return data || [];
+}
+
+function applyDriverTripFilter(query) {
     if (window.currentUserRole === 'driver') {
         const drvRef = (window.currentDriverNameRef || '').toUpperCase().trim();
         const userEmail = (window.userEmail || '').toLowerCase();
         const isRobert = (userEmail === 'cortes410@aol.com' || drvRef === 'ROBERT CORTEZ' || drvRef === 'ROBER CORTES');
-
         if (!isRobert && drvRef) {
-            // Filter server-side: only fetch trips where driver name contains drvRef
             query = query.ilike('driver', `%${drvRef}%`);
             console.log(`[DRIVER FILTER] Fetching only trips for: ${drvRef}`);
         }
     }
+    return query;
+}
 
-    const { data, error } = await query;
-    if (error) throw error;
+// Raw "latest 300 trips" request. Throws on error (callers decide what to do).
+async function fetchLatestTripsRaw() {
+    const data = await runTripsListQuery((cols) => applyDriverTripFilter(
+        db.from('trips').select(cols).or('is_deleted.eq.false,is_deleted.is.null').order('date', { ascending: false }).limit(300)
+    ));
     console.log("Viajes obtenidos de Supabase:", (data || []).length);
     return data || [];
 }
@@ -157,32 +179,13 @@ async function getTrips(opts = {}) {
 async function getAllTrips(dateFrom = null, dateTo = null, opts = {}) {
     const strict = !!(opts && opts.strict);
     try {
-        let query = db
-            .from('trips')
-            .select('*')
-            .or('is_deleted.eq.false,is_deleted.is.null')
-            .order('date', { ascending: false });
-        if (dateFrom) query = query.gte('date', dateFrom);
-        if (dateTo)   query = query.lte('date', dateTo);
-        if (opts.signal) query = query.abortSignal(opts.signal);
-
-        // PERFORMANCE: Apply driver-specific filtering at the DB level.
-        // This prevents the driver's phone from downloading the full trips table.
-        // Robert Cortez is excluded from filtering as he needs to see all trips.
-        if (window.currentUserRole === 'driver') {
-            const drvRef = (window.currentDriverNameRef || '').toUpperCase().trim();
-            const userEmail = (window.userEmail || '').toLowerCase();
-            const isRobert = (userEmail === 'cortes410@aol.com' || drvRef === 'ROBERT CORTEZ' || drvRef === 'ROBER CORTES');
-
-            if (!isRobert && drvRef) {
-                // Filter server-side: only fetch trips where driver name contains drvRef
-                query = query.ilike('driver', `%${drvRef}%`);
-                console.log(`[DRIVER FILTER] Fetching only trips for: ${drvRef}`);
-            }
-        }
-
-        const { data, error } = await query;
-        if (error) throw error;
+        const data = await runTripsListQuery((cols) => {
+            let query = db.from('trips').select(cols).or('is_deleted.eq.false,is_deleted.is.null').order('date', { ascending: false });
+            if (dateFrom) query = query.gte('date', dateFrom);
+            if (dateTo) query = query.lte('date', dateTo);
+            if (opts.signal) query = query.abortSignal(opts.signal);
+            return applyDriverTripFilter(query);
+        });
         console.log('Historial cargado:', data.length, 'órdenes', dateFrom ? `(${dateFrom} → ${dateTo || 'hoy'})` : '(completo)');
         return data || [];
     } catch (err) {
@@ -231,15 +234,9 @@ async function getAllTripsForProfit(dateFrom, dateTo) {
 
 async function getPendingBillingTrips() {
     try {
-        let query = db
-            .from('trips')
-            .select('*')
-            .or('is_deleted.eq.false,is_deleted.is.null')
-            .order('date', { ascending: false })
-            .limit(2000); // Límite amplio para asegurar que traiga todas las deudas recientes sin timeout
-
-        const { data, error } = await query;
-        if (error) throw error;
+        const data = await runTripsListQuery((cols) =>
+            db.from('trips').select(cols).or('is_deleted.eq.false,is_deleted.is.null').order('date', { ascending: false }).limit(2000)
+        );
         console.log('[BILLING] Consultando datos de cobro independientes:', data.length);
         return data || [];
     } catch (err) {
@@ -694,6 +691,30 @@ async function getTripDetails(tripId) {
         return null;
     }
 }
+
+function applyProofFieldsToRow(row, details) {
+    if (!row || !details) return row;
+    row[54] = details.signature || '';
+    row[55] = Array.isArray(details.photos) ? details.photos : (typeof details.photos === 'string' ? (() => { try { return JSON.parse(details.photos); } catch (e) { return []; } })() : []);
+    row[56] = details.signature_driver || '';
+    if (details.order_pdf_url !== undefined) row[78] = details.order_pdf_url || '';
+    if (details.order_pdf_name !== undefined) row[79] = details.order_pdf_name || '';
+    if (Array.isArray(details.order_pdf_signatures)) row[80] = details.order_pdf_signatures;
+    else if (typeof details.order_pdf_signatures === 'string') {
+        try { row[80] = JSON.parse(details.order_pdf_signatures || '[]') || []; }
+        catch (e) { row[80] = []; }
+    }
+    return row;
+}
+
+window.ensureTripProofLoaded = async function (row) {
+    if (!row || !row[0]) return row;
+    if (row[55] !== undefined) return row;
+    const details = await getTripDetails(row[0]);
+    if (!details) return row;
+    applyProofFieldsToRow(row, details);
+    return row;
+};
 
 window.withRefreshButton = async function (btnOrId, workFn, errorLabel) {
     const btn = typeof btnOrId === 'string' ? document.getElementById(btnOrId) : (btnOrId || null);

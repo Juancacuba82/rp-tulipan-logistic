@@ -12,6 +12,10 @@
         const scale = options.scale || (isEmail ? 1.2 : 2);
         const quality = options.quality || (isEmail ? 0.7 : 0.9);
 
+        if (typeof window.ensureTripProofLoaded === 'function') {
+            await window.ensureTripProofLoaded(rowData);
+        }
+
         if (!window.getTripReceiptContent) {
             console.error("getTripReceiptContent not found. Is docs-receipts.js loaded?");
             return null;
@@ -115,6 +119,9 @@
         let pdfBlob = existingBlob;
         
         try {
+            if (typeof window.ensureTripProofLoaded === 'function') {
+                await window.ensureTripProofLoaded(rowData);
+            }
             // 1. Generate Receipt PDF (no photos)
             if (!pdfBlob) {
                 if (window.getTripReceiptContent) {
@@ -442,6 +449,10 @@
      */
     window.sendThreePDFEmail = async function (rows, numPDFs = 3) {
         if (!rows || rows.length === 0) throw new Error('No row data provided');
+
+        if (typeof window.ensureTripProofLoaded === 'function') {
+            for (let i = 0; i < rows.length; i++) await window.ensureTripProofLoaded(rows[i]);
+        }
 
         const mainRow = rows[0];
         const orderNo = (mainRow[5] || 'NO-ORDER').toString();

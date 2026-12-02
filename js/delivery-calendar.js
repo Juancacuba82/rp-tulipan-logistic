@@ -1358,17 +1358,16 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 if (stSales === 'PEND') pending += (parseFloat(document.getElementById('in-sales')?.value || '0') || 0) * qtyMultiplier;
                 if (stTransExtra === 'PEND') pending += (parseFloat(document.getElementById('in-trans-extras-rate')?.value || '0') || 0) * qtyMultiplier;
 
-                let existingSig = '', existingPhotos = [], existingSigDriver = '';
+                let existingSig, existingPhotos, existingSigDriver;
                 let existingPdfUrl = '', existingPdfName = '';
-                let existingPdfSigs = [];
+                let existingPdfSigs;
                 if (editingIndex !== null && window.currentTrips[editingIndex]) {
-                    existingSig = window.currentTrips[editingIndex][54] || '';
-                    existingPhotos = window.currentTrips[editingIndex][55] || [];
-                    existingSigDriver = window.currentTrips[editingIndex][56] || '';
+                    existingSig = window.currentTrips[editingIndex][54];
+                    existingPhotos = window.currentTrips[editingIndex][55];
+                    existingSigDriver = window.currentTrips[editingIndex][56];
                     existingPdfUrl = window.currentTrips[editingIndex][78] || '';
                     existingPdfName = window.currentTrips[editingIndex][79] || '';
-                    existingPdfSigs = Array.isArray(window.currentTrips[editingIndex][80])
-                        ? window.currentTrips[editingIndex][80] : [];
+                    existingPdfSigs = window.currentTrips[editingIndex][80];
                 }
 
                 const rowData = [

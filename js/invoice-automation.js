@@ -498,6 +498,9 @@
 
 
         try {
+            if (typeof window.ensureTripProofLoaded === 'function') {
+                for (let i = 0; i < rows.length; i++) await window.ensureTripProofLoaded(rows[i]);
+            }
 
             // 1. Master Invoice PDF
             let b64Pdf = "";

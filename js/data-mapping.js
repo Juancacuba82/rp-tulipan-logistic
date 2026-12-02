@@ -203,9 +203,9 @@
                 t.hide_amounts || false,    // 51 show prices & totals on receipt
                 t.st_tax || 'PEND',          // 52
                 t.qty || 1,                  // 53
-                t.signature || '',           // 54
-                safeParse(t.photos, []),      // 55
-                t.signature_driver || '',     // 56
+                Object.prototype.hasOwnProperty.call(t, 'signature') ? (t.signature || '') : undefined, // 54
+                Object.prototype.hasOwnProperty.call(t, 'photos') ? safeParse(t.photos, []) : undefined, // 55
+                Object.prototype.hasOwnProperty.call(t, 'signature_driver') ? (t.signature_driver || '') : undefined, // 56
                 t.invoice_sent || 'NO',       // 57
                 t.container_source || 'RELEASE', // 58
                 t.yard_item_id || '',          // 59
@@ -229,7 +229,7 @@
                 parseFloat(t.driver_cash_held) || 0, // 77 — open cash still with driver
                 t.order_pdf_url || '',          // 78 — attached order PDF url
                 t.order_pdf_name || '',         // 79 — original PDF file name
-                safeParse(t.order_pdf_signatures, []), // 80 — overlay signatures on original PDF
+                Object.prototype.hasOwnProperty.call(t, 'order_pdf_signatures') ? safeParse(t.order_pdf_signatures, []) : undefined, // 80
                 t.trans_extras || '[]',         // 81 — extra transport services JSON
                 parseFloat(t.trans_extras_rate) || 0, // 82
                 normPaid(t.st_trans_extra),     // 83
@@ -311,8 +311,6 @@
                 receipt_total_only: row[97] === true || row[97] === 'true',
                 st_tax: row[52],
                 qty: parseInt(row[53]) || 1,
-                signature: row[54] || '',
-                photos: row[55] || [],
                 invoice_sent: row[57] || 'NO',
                 container_source: row[58] || 'RELEASE',
                 yard_item_id: row[59] || null,
@@ -334,7 +332,6 @@
                 driver_cash_held: parseFloat(row[77]) || 0,
                 order_pdf_url: row[78] || null,
                 order_pdf_name: row[79] || null,
-                order_pdf_signatures: Array.isArray(row[80]) ? row[80] : [],
                 trans_extras: row[81] || '[]',
                 trans_extras_rate: parseFloat(row[82]) || 0,
                 st_trans_extra: row[83] || 'PEND',
@@ -352,10 +349,12 @@
             if (row[95]) obj.updated_by = row[95];
             if (row[96]) obj.edit_log = row[96];
 
-            // Only include driver signature if it's not empty, to avoid errors if column is missing in DB
-            if (row[56] && row[56] !== '') {
-                obj.signature_driver = row[56];
-            }
+            // Photos/signatures: only write them if this row actually loaded them.
+            // A compact list query leaves these undefined so a later save cannot wipe proof.
+            if (row[54] !== undefined) obj.signature = row[54] || '';
+            if (row[55] !== undefined) obj.photos = Array.isArray(row[55]) ? row[55] : [];
+            if (row[56] !== undefined) obj.signature_driver = row[56] || '';
+            if (row[80] !== undefined) obj.order_pdf_signatures = Array.isArray(row[80]) ? row[80] : [];
 
             return obj;
         }
