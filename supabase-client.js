@@ -735,7 +735,7 @@ async function getReleaseHoldTrips() {
             .not('release_no', 'is', null)
             .neq('release_no', '')
             .neq('release_no', '---')
-            .order('created_at', { ascending: false })
+            .order('date', { ascending: false })
             .limit(3000);
         if (error) throw error;
         return data || [];

@@ -306,9 +306,32 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             el.textContent = message;
             el.style.display = 'block';
             clearTimeout(el._hide);
-            el._hide = setTimeout(() => { el.style.display = 'none'; }, kind === 'error' ? 8000 : 2800);
+            el._hide = setTimeout(() => { el.style.display = 'none'; }, (kind === 'error' || kind === 'warning') ? 8000 : 2800);
         }
         window.showAppNotice = showAppNotice;
+
+        // Changes releases.total_stock by a delta using the REAL value in the database
+        // (never the cached copy) and only writes if nobody changed it in between.
+        // Retries a few times so two saves at once cannot overwrite each other.
+        window.applyReleaseStockDelta = async function (releaseId, change, cacheRow) {
+            if (!releaseId || !change) return null;
+            for (let attempt = 0; attempt < 5; attempt++) {
+                const { data, error } = await db.from('releases').select('total_stock').eq('id', releaseId).single();
+                if (error) throw error;
+                const rawCurrent = data ? data.total_stock : null;
+                const current = parseInt(rawCurrent) || 0;
+                const next = Math.max(0, current + change);
+                let q = db.from('releases').update({ total_stock: next }).eq('id', releaseId);
+                q = (rawCurrent === null || rawCurrent === undefined) ? q.is('total_stock', null) : q.eq('total_stock', rawCurrent);
+                const { data: updated, error: upErr } = await q.select('id');
+                if (upErr) throw upErr;
+                if (updated && updated.length > 0) {
+                    if (cacheRow) cacheRow[14] = next;
+                    return next;
+                }
+            }
+            throw new Error('Release stock kept changing while saving. Please check the release stock.');
+        };
 
         function calendarPersonLabel(emailOrName) {
             const raw = (emailOrName || '').toString().trim();
@@ -1223,6 +1246,13 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 }
 
                 let pendingStockUpdates = [];
+                const stockNotices = [];
+                // Deduct = YES on a finished order, but the release text is not in the inventory:
+                // nothing can be deducted. Tell the user instead of failing silently.
+                if (isFinalized && manualDeductStock && !isFollowOnSave && !isYardSource
+                    && selectedRelease && selectedRelease !== '---' && !releaseExists) {
+                    stockNotices.push(`Release ${selectedRelease} was not found in Releases inventory, so its stock was NOT deducted.`);
+                }
                 if (deductNew || revertOld) {
                     if (revertOld && oldRelData) {
                         let oldRows = releasesSource.filter(r => (r[0] || '').trim().toUpperCase() === oldRelData.release && (r[16] || '').trim().toUpperCase() === oldRelData.size);
@@ -1245,6 +1275,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
 
                             if (totalStockFound < newQtyVal) throw new Error("Stock insuficiente en el Release seleccionado.");
                             pendingStockUpdates.push({ targetReleaseId: matchingRows[0][15], stockChange: -newQtyVal });
+                        } else {
+                            stockNotices.push(`Release ${selectedRelease} (${selectedSize || 'no size'}) was not found, so its stock was NOT deducted.`);
                         }
                     }
                 }
@@ -1587,6 +1619,28 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 }
                 if (masterErr) throw masterErr;
 
+                // --- STOCK UPDATE (RELEASES) ---
+                // Done right after the order is saved (before Yard / Rentals steps) so a failure
+                // in those extras can never leave a finished order without its stock movement.
+                // Uses the real value in the database, not the cached copy.
+                {
+                    const stockByRelease = pendingStockUpdates.reduce((acc, u) => {
+                        acc[u.targetReleaseId] = (acc[u.targetReleaseId] || 0) + u.stockChange;
+                        return acc;
+                    }, {});
+                    for (const [releaseId, change] of Object.entries(stockByRelease)) {
+                        if (!change) continue;
+                        try {
+                            const releaseRow = releasesSource.find(r => String(r[15]) === String(releaseId));
+                            await window.applyReleaseStockDelta(releaseId, change, releaseRow);
+                        } catch (stockErr) {
+                            console.error('[Stock] Release stock update failed', { releaseId, change, stockErr });
+                            stockNotices.push(`The order was saved, but the release stock could NOT be updated (${change > 0 ? '+' : ''}${change}). Please check Releases.`);
+                            if (window.logActivity) window.logActivity('STOCK_UPDATE_FAILED', `Release ${releaseId} change ${change} on order ${document.getElementById('in-order')?.value || '---'}: ${stockErr && stockErr.message ? stockErr.message : stockErr}`);
+                        }
+                    }
+                }
+
                 // Driver cash: keep the Driver Report (and any settled-week leftover) in step with what was just saved
                 if (typeof window.afterTripCashSaved === 'function') {
                     try {
@@ -1819,20 +1873,14 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 }
 
                 // --- REFRESH YARD UI ---
-                if (isMoveToYard && typeof window.loadYardData === 'function') await window.loadYardData(true);
+                if (isMoveToYard && typeof window.loadYardData === 'function') {
+                    try { await window.loadYardData(true); }
+                    catch (yardUiErr) { console.warn('[Yard] Could not refresh Yard view after save', yardUiErr); }
+                }
 
                 editingIndex = null; editingTripDbId = null; window.editingTripDbId = null; window.selectedTripIds = [];
                 if (window.toggleDeleteSelectedBtn) window.toggleDeleteSelectedBtn();
 
-                // --- STOCK UPDATE (RELEASES) ---
-                for (const [releaseId, change] of Object.entries(pendingStockUpdates.reduce((acc, u) => { acc[u.targetReleaseId] = (acc[u.targetReleaseId] || 0) + u.stockChange; return acc; }, {}))) {
-                    const releaseRow = releasesSource.find(r => String(r[15]) === String(releaseId));
-                    if (releaseRow) {
-                        const newStock = Math.max(0, (parseInt(releaseRow[14]) || 0) + change);
-                        await db.from('releases').update({ total_stock: newStock }).eq('id', releaseRow[15]);
-                        releaseRow[14] = newStock;
-                    }
-                }
 
                 try {
                     if (!isFollowOnSave && window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length) {
@@ -1856,7 +1904,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const emailRowData = [...rowData];
                 emailRowData[0] = finalTripId;
 
-                showAppNotice('Order saved', 'success');
+                if (stockNotices.length) showAppNotice(stockNotices.join(' '), 'warning');
+                else showAppNotice('Order saved', 'success');
                 if (typeof window.upsertReleaseHoldTrip === 'function' && emailRowData) {
                     window.upsertReleaseHoldTrip(emailRowData);
                 }
@@ -2411,6 +2460,44 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const data = await window.getReleaseHoldTrips();
             window.releaseHoldTrips = (data || []).map(holdRowFromTrip);
             return window.releaseHoldTrips;
+        };
+
+        // READ-ONLY CHECK (changes nothing): how much stock a release SHOULD have according to its orders.
+        // Returns null when it cannot be known reliably (data not loaded, list may be cut off,
+        // release row duplicated, or the release also has rentals that move stock outside orders).
+        window.getReleaseExpectedStock = function (relNo, initialQty) {
+            const rel = String(relNo || '').trim().toUpperCase();
+            if (!rel || rel === '---') return null;
+            const holds = window.releaseHoldTrips;
+            if (!Array.isArray(holds) || holds.length === 0 || holds.length >= 3000) return null;
+            const relRows = (window.currentReleases || []).filter(r => String(r[0] || '').trim().toUpperCase() === rel);
+            if (relRows.length !== 1) return null;
+            if (Array.isArray(window.currentRentals) && window.currentRentals.some(r =>
+                String(r.release_no || '').trim().toUpperCase() === rel && !r.is_deleted)) return null;
+
+            let deducted = 0;
+            holds.forEach(row => {
+                if (!row) return;
+                if (String(row[4] || '').trim().toUpperCase() !== rel) return;
+                if (window.isFollowOnTrip && window.isFollowOnTrip(row)) return;
+                const st = String(row[41] || '').toUpperCase();
+                if (st !== 'COMPLETE' && st !== 'PAID') return;
+                const mode = String(row[26] || '').toUpperCase();
+                if (mode === 'RENTAL INVOICE' || mode === 'YARD INVOICE') return;
+                const src = String(row[58] || 'RELEASE').toUpperCase();
+                if (src === 'YARD' || src === 'STORAGE') return;
+                const deduct = row[74];
+                let didDeduct;
+                if (deduct !== null && deduct !== undefined) {
+                    didDeduct = (deduct === true || deduct === 'true');
+                } else {
+                    const book = String(row[65] || '').trim();
+                    didDeduct = !book || book === '---';
+                }
+                if (!didDeduct) return;
+                deducted += parseInt(row[53], 10) || 1;
+            });
+            return Math.max(0, (parseInt(initialQty, 10) || 0) - deducted);
         };
 
         window.syncReleasePickFace = function () {
@@ -6743,16 +6830,9 @@ window.performOrderDeletion = async function(rowData, skipAlertAndReload = false
 
         if (match) {
             const releaseUuid = match[15];
-            const currentStock = parseInt(match[14]) || 0;
-            const newStock = currentStock + qtyVal;
-            
-            console.log(`Adjusting stock for release ${relNo}: ${currentStock} -> ${newStock}`);
-            await db.from('releases')
-                .update({ total_stock: newStock })
-                .eq('id', releaseUuid);
-                
-            // OPT: Update local cache directly
-            match[14] = newStock;
+            console.log(`Adjusting stock for release ${relNo}: +${qtyVal}`);
+            // Uses the real database value (not the cache) and updates the cache itself
+            await window.applyReleaseStockDelta(releaseUuid, qtyVal, match);
                 
             if (window.loadReleasesData) await window.loadReleasesData(false);
         }

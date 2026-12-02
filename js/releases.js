@@ -424,6 +424,20 @@
                             if (valDisplay <= 0) td.style.color = '#ef4444';
                             else if (valDisplay <= 5) td.style.color = '#f59e0b';
                             else td.style.color = '#10b981';
+
+                            // Informational only: compare against what the finished orders say.
+                            try {
+                                const expected = (typeof window.getReleaseExpectedStock === 'function')
+                                    ? window.getReleaseExpectedStock(rowData[0], initialQty) : null;
+                                if (expected !== null && expected !== remainingQty) {
+                                    const warn = document.createElement('span');
+                                    warn.textContent = ' ⚠';
+                                    warn.style.color = '#dc2626';
+                                    warn.style.cursor = 'help';
+                                    warn.title = `Stock shows ${remainingQty} but finished orders suggest ${expected}. Please verify this release.`;
+                                    td.appendChild(warn);
+                                }
+                            } catch (chkErr) { /* never block the table */ }
                         }
                     }
                     else if (idx === 'ACTION') {
@@ -471,6 +485,16 @@
                                    document.getElementById('rf-depot')?.value ||
                                    document.getElementById('rf-seller')?.value;
                 releasesCountEl.style.color = isFiltered ? '#b91c1c' : '#1e293b';
+            }
+
+            // Load the orders list once (for the stock check), then redraw a single time.
+            // Refreshed at most once a minute so it never loops and never goes stale for long.
+            if (typeof window.loadReleaseHoldTrips === 'function'
+                && (!window._relHoldsAt || Date.now() - window._relHoldsAt > 60000)) {
+                window._relHoldsAt = Date.now();
+                window.loadReleaseHoldTrips(true)
+                    .then(() => { window._relHoldsAt = Date.now(); if (document.getElementById('releases-body')) renderReleasesTable(filteredData); })
+                    .catch(() => {});
             }
         }
         window.renderReleasesTable = renderReleasesTable;
