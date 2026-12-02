@@ -4980,10 +4980,8 @@
                                 <label><i class="fas fa-barcode"></i> RELEASE #</label>
                                 <div class="attendance-field-with-icon">
                                     <i class="fas fa-tag"></i>
-                                    <select id="inv-f-release" class="form-select" onchange="renderInventorTable()"
-                                        style="width: 160px;">
-                                        <option value="">All</option>
-                                    </select>
+                                    <input type="text" id="inv-f-release" class="form-input" placeholder="Search..."
+                                        oninput="renderInventorTable()" style="width: 160px;">
                                 </div>
                             </div>
                         </div>
@@ -6589,6 +6587,23 @@
                                         </div>
                                     </div>
 
+                                    <div style="flex: 1.3; min-width: 140px;">
+                                        <label
+                                            style="display: block; font-size: 0.75rem; font-weight: 800; color: #64748b; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                            <i class="fas fa-box" style="margin-right: 5px; color: #ef4444;"></i> N. CONT
+                                        </label>
+                                        <input type="text" id="yf-ncont" placeholder="Search..." oninput="renderYardTable()"
+                                            style="width: 100%; padding: 9px 12px; background: #f8fafc; border: 2px solid #f1f5f9; border-radius: 8px; font-weight: 700; color: #1e293b; outline: none; font-size: 0.85rem; height: 38px;">
+                                    </div>
+                                    <div style="flex: 1.3; min-width: 140px;">
+                                        <label
+                                            style="display: block; font-size: 0.75rem; font-weight: 800; color: #64748b; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                            <i class="fas fa-barcode" style="margin-right: 5px; color: #ef4444;"></i> RELEASE #
+                                        </label>
+                                        <input type="text" id="yf-release" placeholder="Search..." oninput="renderYardTable()"
+                                            style="width: 100%; padding: 9px 12px; background: #f8fafc; border: 2px solid #f1f5f9; border-radius: 8px; font-weight: 700; color: #1e293b; outline: none; font-size: 0.85rem; height: 38px;">
+                                    </div>
+
                                     <!-- Date From Filter -->
                                     <div style="flex: 1.2; min-width: 120px;">
                                         <label
@@ -6817,6 +6832,23 @@
                                             <i class="fas fa-chevron-down"
                                                 style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none; font-size: 0.8rem;"></i>
                                         </div>
+                                    </div>
+
+                                    <div style="flex: 1.3; min-width: 140px;">
+                                        <label
+                                            style="display: block; font-size: 0.75rem; font-weight: 800; color: #64748b; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                            <i class="fas fa-box" style="margin-right: 5px; color: #10b981;"></i> N. CONT
+                                        </label>
+                                        <input type="text" id="sf-ncont" placeholder="Search..." oninput="renderStorageTable()"
+                                            style="width: 100%; padding: 9px 12px; background: #f8fafc; border: 2px solid #f1f5f9; border-radius: 8px; font-weight: 700; color: #1e293b; outline: none; font-size: 0.85rem; height: 38px;">
+                                    </div>
+                                    <div style="flex: 1.3; min-width: 140px;">
+                                        <label
+                                            style="display: block; font-size: 0.75rem; font-weight: 800; color: #64748b; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                            <i class="fas fa-barcode" style="margin-right: 5px; color: #10b981;"></i> RELEASE #
+                                        </label>
+                                        <input type="text" id="sf-release" placeholder="Search..." oninput="renderStorageTable()"
+                                            style="width: 100%; padding: 9px 12px; background: #f8fafc; border: 2px solid #f1f5f9; border-radius: 8px; font-weight: 700; color: #1e293b; outline: none; font-size: 0.85rem; height: 38px;">
                                     </div>
 
                                     <!-- Date From Filter -->
@@ -7070,6 +7102,23 @@
                                         <i class="fas fa-chevron-down"
                                             style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none; font-size: 0.8rem;"></i>
                                     </div>
+                                </div>
+
+                                <div style="flex: 1.3; min-width: 140px;">
+                                    <label
+                                        style="display: block; font-size: 0.75rem; font-weight: 800; color: #64748b; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                        <i class="fas fa-box" style="margin-right: 5px; color: #8b5cf6;"></i> N. CONT
+                                    </label>
+                                    <input type="text" id="both-ncont" placeholder="Search..." oninput="renderBothTable()"
+                                        style="width: 100%; padding: 9px 12px; background: #f8fafc; border: 2px solid #f1f5f9; border-radius: 8px; font-weight: 700; color: #1e293b; outline: none; font-size: 0.85rem; height: 38px;">
+                                </div>
+                                <div style="flex: 1.3; min-width: 140px;">
+                                    <label
+                                        style="display: block; font-size: 0.75rem; font-weight: 800; color: #64748b; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">
+                                        <i class="fas fa-barcode" style="margin-right: 5px; color: #8b5cf6;"></i> RELEASE #
+                                    </label>
+                                    <input type="text" id="both-release" placeholder="Search..." oninput="renderBothTable()"
+                                        style="width: 100%; padding: 9px 12px; background: #f8fafc; border: 2px solid #f1f5f9; border-radius: 8px; font-weight: 700; color: #1e293b; outline: none; font-size: 0.85rem; height: 38px;">
                                 </div>
 
                                 <!-- Date Filters -->
@@ -9638,11 +9687,11 @@
     </div>
 
     <script src="./js/fleet.js?v=11"></script>
-    <script src="./js/form-inventor.js?v=19"></script>
+    <script src="./js/form-inventor.js?v=20"></script>
     <script src="./js/cust-invoice.js?v=20"></script>
     <script src="./js/calls.js?v=15"></script>
     <script src="./js/rentals.js?v=123"></script>
-    <script src="./js/yard-stock.js?v=126"></script>
+    <script src="./js/yard-stock.js?v=127"></script>
     <!-- Hidden Rendering Container for PDF Generation -->
     <div id="receipt-pdf-render" style="position:fixed; top:-9999px; left:-9999px; width:210mm; background:white;">
     </div>

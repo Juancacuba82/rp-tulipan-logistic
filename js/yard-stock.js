@@ -724,9 +724,9 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         const defaults = {
             'yf-state': 'ALL', 'sf-state': 'ALL', 'both-state': 'ALL'
         };
-        ['yf-state', 'yf-size', 'yf-customer', 'yf-date-from', 'yf-date-to',
-         'sf-state', 'sf-size', 'sf-customer', 'sf-date-from', 'sf-date-to',
-         'both-state', 'both-size', 'both-customer', 'both-date-from', 'both-date-to']
+        ['yf-state', 'yf-size', 'yf-customer', 'yf-ncont', 'yf-release', 'yf-date-from', 'yf-date-to',
+         'sf-state', 'sf-size', 'sf-customer', 'sf-ncont', 'sf-release', 'sf-date-from', 'sf-date-to',
+         'both-state', 'both-size', 'both-customer', 'both-ncont', 'both-release', 'both-date-from', 'both-date-to']
             .forEach(id => {
                 const el = document.getElementById(id);
                 if (!el) return;
@@ -884,6 +884,33 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         return { unitCost: unitCost || 0, haulCost: haulCost || 0 };
     }
 
+    // Same release used for UNIT COST: the order's release_no (manual or from Releases).
+    function getYardItemReleaseNo(item) {
+        const ctx = getYardInboundCostCtx();
+        const origin = (item.origin_release || '').toString().trim();
+        const cont = (item.container_no || '').toString().trim().toUpperCase();
+        let trip = null;
+        if (origin) {
+            const list = ctx.byOrder.get(origin) || [];
+            trip = list.find((t) => (t[3] || '').toString().trim().toUpperCase() === cont) || list[0] || null;
+            if (!trip && cont) trip = ctx.byReleaseCont.get(`${origin}|${cont}`) || null;
+        }
+        const relNo = trip ? ((trip[4] || origin).toString().trim()) : origin;
+        return (relNo || '').toString().trim().toUpperCase();
+    }
+
+    function yardItemMatchesSearch(item, contQ, relQ) {
+        if (contQ) {
+            const c = (item.container_no || '').toString().toUpperCase();
+            if (!c.includes(contQ)) return false;
+        }
+        if (relQ) {
+            const rel = getYardItemReleaseNo(item);
+            if (!rel.includes(relQ)) return false;
+        }
+        return true;
+    }
+
     function fmtYardInternalCost(amount) {
         return (amount > 0.009) ? `$${Number(amount).toFixed(2)}` : '---';
     }
@@ -905,6 +932,8 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         const sizeFilter = document.getElementById('yf-size')?.value || '';
         const statusFilter = document.getElementById('global-yard-status')?.value || 'ACTIVE';
         const customerFilter = document.getElementById('yf-customer')?.value || '';
+        const ncontFilter = (document.getElementById('yf-ncont')?.value || '').trim().toUpperCase();
+        const releaseFilter = (document.getElementById('yf-release')?.value || '').trim().toUpperCase();
         const dateFrom = document.getElementById('yf-date-from')?.value || '';
         const dateTo = document.getElementById('yf-date-to')?.value || '';
 
@@ -933,7 +962,8 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
 
             let matchDate = window.checkYardDateMatch(item, dateFrom, dateTo);
 
-            return matchState && matchSize && matchStatus && matchCustomer && matchDate;
+            return matchState && matchSize && matchStatus && matchCustomer && matchDate
+                && yardItemMatchesSearch(item, ncontFilter, releaseFilter);
         });
 
         if (countEl) countEl.textContent = filtered.length;
@@ -1047,6 +1077,8 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         const sizeFilter = document.getElementById('sf-size')?.value || '';
         const statusFilter = document.getElementById('global-yard-status')?.value || 'ACTIVE';
         const customerFilter = document.getElementById('sf-customer')?.value || '';
+        const ncontFilter = (document.getElementById('sf-ncont')?.value || '').trim().toUpperCase();
+        const releaseFilter = (document.getElementById('sf-release')?.value || '').trim().toUpperCase();
         const dateFrom = document.getElementById('sf-date-from')?.value || '';
         const dateTo = document.getElementById('sf-date-to')?.value || '';
 
@@ -1075,7 +1107,8 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
 
             let matchDate = window.checkYardDateMatch(item, dateFrom, dateTo);
 
-            return matchState && matchSize && matchStatus && matchCustomer && matchDate;
+            return matchState && matchSize && matchStatus && matchCustomer && matchDate
+                && yardItemMatchesSearch(item, ncontFilter, releaseFilter);
         });
 
         if (countEl) countEl.textContent = filtered.length;
@@ -1196,6 +1229,8 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         const sizeFilter = document.getElementById('both-size')?.value || '';
         const statusFilter = document.getElementById('global-yard-status')?.value || 'ACTIVE';
         const customerFilter = document.getElementById('both-customer')?.value || '';
+        const ncontFilter = (document.getElementById('both-ncont')?.value || '').trim().toUpperCase();
+        const releaseFilter = (document.getElementById('both-release')?.value || '').trim().toUpperCase();
         const dateFrom = document.getElementById('both-date-from')?.value || '';
         const dateTo = document.getElementById('both-date-to')?.value || '';
 
@@ -1221,7 +1256,8 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
 
             let matchDate = window.checkYardDateMatch(item, dateFrom, dateTo);
 
-            return matchState && matchSize && matchStatus && matchCustomer && matchDate;
+            return matchState && matchSize && matchStatus && matchCustomer && matchDate
+                && yardItemMatchesSearch(item, ncontFilter, releaseFilter);
         });
 
         if (countEl) countEl.textContent = filtered.length;
@@ -1610,17 +1646,25 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         let customerFilter = '';
         let dateFrom = '';
         let dateTo = '';
+        let ncontFilter = '';
+        let releaseFilter = '';
         
         if (tableType === 'YARD') {
             customerFilter = document.getElementById('yf-customer')?.value || '';
+            ncontFilter = (document.getElementById('yf-ncont')?.value || '').trim().toUpperCase();
+            releaseFilter = (document.getElementById('yf-release')?.value || '').trim().toUpperCase();
             dateFrom = document.getElementById('yf-date-from')?.value || '';
             dateTo = document.getElementById('yf-date-to')?.value || '';
         } else if (tableType === 'STORAGE') {
             customerFilter = document.getElementById('sf-customer')?.value || '';
+            ncontFilter = (document.getElementById('sf-ncont')?.value || '').trim().toUpperCase();
+            releaseFilter = (document.getElementById('sf-release')?.value || '').trim().toUpperCase();
             dateFrom = document.getElementById('sf-date-from')?.value || '';
             dateTo = document.getElementById('sf-date-to')?.value || '';
         } else if (tableType === 'BOTH') {
             customerFilter = document.getElementById('both-customer')?.value || '';
+            ncontFilter = (document.getElementById('both-ncont')?.value || '').trim().toUpperCase();
+            releaseFilter = (document.getElementById('both-release')?.value || '').trim().toUpperCase();
             dateFrom = document.getElementById('both-date-from')?.value || '';
             dateTo = document.getElementById('both-date-to')?.value || '';
         }
@@ -1639,7 +1683,7 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
             let matchDate = window.checkYardDateMatch(item, dateFrom, dateTo);
             if (!matchDate) return false;
 
-            return true;
+            return yardItemMatchesSearch(item, ncontFilter, releaseFilter);
         });
 
         if (filtered.length === 0) {

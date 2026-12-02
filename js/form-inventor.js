@@ -114,7 +114,7 @@
                 const seller = releaseData ? (releaseData.seller || '---') : '---';
 
                 if (fSeller && seller !== fSeller) return false;
-                if (fRelease && relNo !== fRelease) return false;
+                if (fRelease && !relNo.toUpperCase().includes(fRelease.toUpperCase())) return false;
                 if (fCity && city !== fCity) return false;
 
                 return true;
@@ -258,8 +258,6 @@
         window.populateInventorDropdowns = function () {
             const sellers = new Set();
             const customers = new Set();
-            const releaseEntries = []; // { relNo, size, city }
-            const releaseNosAdded = new Set();
             const cities = new Set();
             const sizes = new Set();
 
@@ -268,15 +266,8 @@
                 currentReleases.forEach(r => {
                     if (r[13] && r[13] !== '---') sellers.add(r[13]);
                     if (r[6] && r[6] !== '---') cities.add(r[6]);
-
-                    const relNo = (r[0] || '').toString().trim();
                     const size = r[16] || '---';
                     if (size && size !== '---') sizes.add(size);
-                    const city = r[6] || '---';
-                    if (relNo && relNo !== '---' && !releaseNosAdded.has(relNo)) {
-                        releaseNosAdded.add(relNo);
-                        releaseEntries.push({ relNo, size, city });
-                    }
                 });
             }
 
@@ -316,20 +307,6 @@
             fillSelect('inv-f-customer', customers);
             fillSelect('inv-f-city', cities);
             fillSelect('inv-f-size', sizes);
-
-            // Fill N Release with "relNo - size - city" format
-            const relSel = document.getElementById('inv-f-release');
-            if (relSel) {
-                const currentVal = relSel.value;
-                relSel.innerHTML = '<option value="">All</option>';
-                releaseEntries.sort((a, b) => a.relNo.localeCompare(b.relNo)).forEach(entry => {
-                    const opt = document.createElement('option');
-                    opt.value = entry.relNo;
-                    opt.textContent = `${entry.relNo} - ${entry.size} - ${entry.city}`;
-                    relSel.appendChild(opt);
-                });
-                if (currentVal) relSel.value = currentVal;
-            }
         };
 
         window.resetInventorFilters = function () {
