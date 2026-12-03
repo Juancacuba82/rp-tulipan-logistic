@@ -260,7 +260,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             }
         };
 
-        window.calendarArOrderCellHtml = function (orderText, tripId) {
+        window.calendarArOrderCellHtml = function (orderText, tripId, tripRow) {
             const order = (orderText === undefined || orderText === null) ? '' : String(orderText);
             const safe = order.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             let html = `<span class="cal-order-no" style="display:block;text-align:center;">${safe}</span>`;
@@ -285,12 +285,6 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     html += `<span class="cal-move-badge" style="display:block;margin:3px auto 0;font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:999px;background:#ffedd5;color:#9a3412;width:fit-content;text-align:center;">${label}</span>`;
                 }
             }
-            if (tripId) {
-                const confirmTrip = (window.currentTrips || []).find(r => r && String(r[0]) === String(tripId))
-                    || (window.allTripsUnfiltered || []).find(r => r && String(r[0]) === String(tripId));
-                const confirmHtml = window.nextDayConfirmBadgeHtml ? window.nextDayConfirmBadgeHtml(confirmTrip) : '';
-                if (confirmHtml) html += confirmHtml;
-            }
             return `<div class="cal-order-cell" style="display:flex;flex-direction:column;align-items:center;text-align:center;">${html}</div>`;
         };
 
@@ -304,7 +298,14 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             };
             const s = styles[st];
             if (!s) return '';
-            return `<span class="cal-nextday-badge" style="display:block;margin:3px auto 0;font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:999px;background:${s.bg};color:${s.fg};width:fit-content;text-align:center;">${s.label}</span>`;
+            return `<span class="cal-nextday-badge" style="display:block;margin:4px auto 0;font-size:0.65rem;font-weight:800;padding:2px 7px;border-radius:999px;background:${s.bg};color:${s.fg};letter-spacing:0.04em;width:fit-content;">${s.label}</span>`;
+        };
+
+        window.calendarDateCellHtml = function (dateText, row) {
+            const safe = String(dateText == null ? '' : dateText).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const badge = window.nextDayConfirmBadgeHtml ? window.nextDayConfirmBadgeHtml(row) : '';
+            if (!badge) return safe;
+            return `<div style="display:flex;flex-direction:column;align-items:center;text-align:center;">${safe}${badge}</div>`;
         };
 
         window.syncNextDayConfirmBanner = function (row) {
@@ -2513,10 +2514,12 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         if (cellIdx < displayData.length) {
                             cells[cellIdx].style.backgroundColor = '';
                             cells[cellIdx].style.color = '';
-                            if (cellIdx === 5) {
+                            if (cellIdx === 0 && typeof window.calendarDateCellHtml === 'function') {
+                                cells[cellIdx].innerHTML = window.calendarDateCellHtml(val, rowData);
+                            } else if (cellIdx === 5) {
                                 let orderHtml = '';
                                 if (typeof window.calendarArOrderCellHtml === 'function' && rowData[0]) {
-                                    orderHtml = window.calendarArOrderCellHtml(val, rowData[0]);
+                                    orderHtml = window.calendarArOrderCellHtml(val, rowData[0], rowData);
                                 } else {
                                     orderHtml = val || '';
                                 }
@@ -4904,8 +4907,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                                 td.textContent = text;
                             }
 
-                            if (i === 5 && typeof window.calendarArOrderCellHtml === 'function' && rowData[0]) {
-                                td.innerHTML = window.calendarArOrderCellHtml(text, rowData[0]);
+                            if (i === 0 && typeof window.calendarDateCellHtml === 'function') {
+                                td.innerHTML = window.calendarDateCellHtml(text, viewMove || displayRow || rowData);
                             }
 
                             if (i === 5) {
@@ -4916,8 +4919,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                                 const payChip = (typeof window.stopPayChip === 'function')
                                     ? window.stopPayChip(paySrc)
                                     : { html: '' };
-                                const safeOrder = String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                                let orderHtml = text ? `<span class="cal-order-no" style="font-weight:800;">${safeOrder}</span>` : '';
+                                let orderHtml = (typeof window.calendarArOrderCellHtml === 'function' && rowData[0])
+                                    ? window.calendarArOrderCellHtml(text, rowData[0], rowData)
+                                    : (text || '');
                                 if (startedForOrder && text) {
                                     const badge = (typeof window.driverStartBadgeHtml === 'function')
                                         ? window.driverStartBadgeHtml(startedForOrder, false)
