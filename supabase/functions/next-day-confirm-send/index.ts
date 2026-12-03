@@ -63,6 +63,7 @@ Deno.serve(async (req) => {
     .from('trips')
     .select('trip_id, date, order_no, customer, email, driver, city, pickup_address, delivery_place, size, status, next_day_confirm, next_day_confirm_for_date, next_day_confirm_sent_on')
     .eq('date', tomorrow)
+    .eq('has_sales', 'YES')
     .or('is_deleted.eq.false,is_deleted.is.null')
     .not('status', 'in', '(COMPLETE,PAID,DELIVERED)')
     .limit(500);
