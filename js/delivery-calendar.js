@@ -285,7 +285,59 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     html += `<span class="cal-move-badge" style="display:block;margin:3px auto 0;font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:999px;background:#ffedd5;color:#9a3412;width:fit-content;text-align:center;">${label}</span>`;
                 }
             }
+            if (tripId) {
+                const confirmTrip = (window.currentTrips || []).find(r => r && String(r[0]) === String(tripId))
+                    || (window.allTripsUnfiltered || []).find(r => r && String(r[0]) === String(tripId));
+                const confirmHtml = window.nextDayConfirmBadgeHtml ? window.nextDayConfirmBadgeHtml(confirmTrip) : '';
+                if (confirmHtml) html += confirmHtml;
+            }
             return `<div class="cal-order-cell" style="display:flex;flex-direction:column;align-items:center;text-align:center;">${html}</div>`;
+        };
+
+        window.nextDayConfirmBadgeHtml = function (row) {
+            const st = String(row && row[98] || '').toLowerCase();
+            if (!st) return '';
+            const styles = {
+                sent: { bg: '#ffedd5', fg: '#9a3412', label: 'AWAITING' },
+                yes: { bg: '#dcfce7', fg: '#166534', label: 'OK TMW' },
+                no: { bg: '#fee2e2', fg: '#991b1b', label: 'ABORTED' }
+            };
+            const s = styles[st];
+            if (!s) return '';
+            return `<span class="cal-nextday-badge" style="display:block;margin:3px auto 0;font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:999px;background:${s.bg};color:${s.fg};width:fit-content;text-align:center;">${s.label}</span>`;
+        };
+
+        window.syncNextDayConfirmBanner = function (row) {
+            const el = document.getElementById('next-day-confirm-banner');
+            if (!el) return;
+            const st = String(row && row[98] || '').toLowerCase();
+            if (!st) {
+                el.style.display = 'none';
+                el.textContent = '';
+                return;
+            }
+            if (st === 'yes') {
+                el.style.display = 'block';
+                el.style.background = '#dcfce7';
+                el.style.color = '#166534';
+                el.style.border = '1px solid #86efac';
+                el.textContent = 'Cliente confirmó YES — ok para mañana.';
+            } else if (st === 'no') {
+                el.style.display = 'block';
+                el.style.background = '#fee2e2';
+                el.style.color = '#991b1b';
+                el.style.border = '1px solid #fecaca';
+                el.textContent = 'Cliente tocó NO — se vació el driver.';
+            } else if (st === 'sent') {
+                el.style.display = 'block';
+                el.style.background = '#ffedd5';
+                el.style.color = '#9a3412';
+                el.style.border = '1px solid #fdba74';
+                el.textContent = 'Correo de confirmación enviado — esperando YES/NO.';
+            } else {
+                el.style.display = 'none';
+                el.textContent = '';
+            }
         };
 
         function showAppNotice(message, type) {
@@ -2143,6 +2195,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             if (typeof window.syncCalendarRouteStopUI === 'function') window.syncCalendarRouteStopUI();
             if (typeof window.selectStopPayPlan === 'function') window.selectStopPayPlan('');
             if (typeof window.syncStopPayForm === 'function') window.syncStopPayForm(null);
+            if (typeof window.syncNextDayConfirmBanner === 'function') window.syncNextDayConfirmBanner(null);
             window.pendingOrderPdfFile = null;
             const parentHid = document.getElementById('in-parent-trip-id');
             if (parentHid) parentHid.value = '';
@@ -3614,6 +3667,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             if (typeof window.syncCalendarDriverStartUI === 'function') window.syncCalendarDriverStartUI();
             if (typeof window.syncCalendarRouteStopUI === 'function') window.syncCalendarRouteStopUI();
             if (typeof window.syncStopPayForm === 'function') window.syncStopPayForm(rowData);
+            if (typeof window.syncNextDayConfirmBanner === 'function') window.syncNextDayConfirmBanner(rowData);
 
             document.getElementById('in-yardpaid').checked = (rowData[30] === 'PAID');
             document.getElementById('in-rentpaid').checked = (rowData[31] === 'PAID');

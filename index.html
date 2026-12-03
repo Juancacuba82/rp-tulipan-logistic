@@ -2288,6 +2288,7 @@
                                 <option value="">No driver yet (pending OK)</option>
                             </select>
                         </div>
+                        <div id="next-day-confirm-banner" style="display:none;margin:0 0 10px;padding:8px 10px;border-radius:8px;font-weight:800;font-size:0.78rem;text-align:center;"></div>
                         <div class="form-group" id="trans-pay-group" style="display:none;">
                             <label class="sidebar-label-btn sidebar-label-btn-blue">Trans. Price</label>
                             <div style="display: flex; flex-direction: column;">
@@ -9640,6 +9641,8 @@
                 </div>
                 <p style="font-size:0.7rem; color:#64748b; margin-top:10px;">
                     *Make sure your template handles 'content' (base64) and 'to_email'.
+                    The 8pm Miami YES/NO mail is sent by a Supabase function (not this browser config).
+                    Create a separate EmailJS template with yes_url / no_url and put those IDs in Edge Function secrets.
                 </p>
                 <button onclick="saveEmailSettings()" class="btn-add-sidebar" style="margin-top:15px;">SAVE
                     CONFIGURATION</button>

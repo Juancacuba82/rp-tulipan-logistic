@@ -137,6 +137,10 @@ function handleRealtimeTrips(payload, opts) {
                                 prev ? prev[93] : true
                             );
                         }
+                        if (payload.new && !Object.prototype.hasOwnProperty.call(payload.new, 'next_day_confirm') && prev) {
+                            updatedArr[98] = prev[98];
+                            updatedArr[99] = prev[99];
+                        }
                         cacheArray[idx] = updatedArr; // Update existing
                         modified = true;
                     } else {

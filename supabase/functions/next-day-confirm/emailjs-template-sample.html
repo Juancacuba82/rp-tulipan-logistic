@@ -1,0 +1,18 @@
+<!-- Paste this into an EmailJS template (HTML). Subject e.g. Confirm your delivery {{order_no}} -->
+<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
+  <h2 style="margin:0 0 12px;">RP Tulipan — confirm tomorrow</h2>
+  <p>Hi {{to_name}},</p>
+  <p>Please confirm order <strong>{{order_no}}</strong> for <strong>{{trip_date}}</strong>.</p>
+  <p>
+    Size: {{size}}<br>
+    City: {{city}}<br>
+    Pickup: {{pickup}}<br>
+    Delivery: {{delivery}}<br>
+    Driver: {{driver}}
+  </p>
+  <p style="margin:28px 0;">
+    <a href="{{yes_url}}" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;margin-right:10px;">YES</a>
+    <a href="{{no_url}}" style="display:inline-block;background:#dc2626;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;">NO</a>
+  </p>
+  <p style="font-size:12px;color:#64748b;">YES = we keep the trip for tomorrow. NO = we cancel and clear the driver.</p>
+</div>

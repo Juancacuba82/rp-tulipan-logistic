@@ -105,7 +105,8 @@ const TRIP_LIST_SELECT = [
     'order_pdf_name','trans_extras','trans_extras_rate','st_trans_extra','xe_cash','driver_started_at',
     'driver_started_by','stop_pay_plan','stop_pay_result','stop_pay_result_at','stop_pay_result_by',
     'used_grade','route_stop','needs_delivery_proof','driver_stop_done_at','updated_by','edit_log',
-    'receipt_total_only','updated_at'
+    'receipt_total_only','updated_at','next_day_confirm','next_day_confirm_at',
+    'next_day_confirm_sent_at','next_day_confirm_for_date'
 ].join(',');
 
 async function runTripsListQuery(buildQuery) {

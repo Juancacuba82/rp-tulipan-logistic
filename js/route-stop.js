@@ -78,7 +78,11 @@
         }
         const drv = (trip && trip[17] && trip[17] !== '---') ? String(trip[17]) : '';
         const stopN = window.getTripRouteStop(trip);
+        const aborted = String(trip && trip[98] || '').toLowerCase() === 'no';
         let html = (stopN ? '<span class="trip-route-stop-badge">' + stopN + '</span> ' : '') + drv;
+        if (aborted) {
+            html += ' <span style="display:inline-block;margin-left:4px;font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:999px;background:#fee2e2;color:#991b1b;">ABORTED</span>';
+        }
         const holdAmt = window.getTripOpenHold ? window.getTripOpenHold(trip) : 0;
         if (holdAmt > 0.01) {
             html += ' <i class="fas fa-money-bill-wave" style="color:#d97706; margin-left:4px;" title="Chofer tiene $' +

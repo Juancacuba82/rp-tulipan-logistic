@@ -1,0 +1,7 @@
+project_id = "xtrceqpuwqetzslwxxux"
+
+[functions.next-day-confirm]
+verify_jwt = false
+
+[functions.next-day-confirm-send]
+verify_jwt = false

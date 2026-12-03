@@ -249,7 +249,9 @@
                 t.driver_stop_done_at || '', // 94
                 t.updated_by || '',          // 95
                 (typeof t.edit_log === 'string' ? t.edit_log : JSON.stringify(t.edit_log || [])), // 96
-                t.receipt_total_only === true || t.receipt_total_only === 'true' // 97 receipt: total only, no line items
+                t.receipt_total_only === true || t.receipt_total_only === 'true', // 97 receipt: total only, no line items
+                t.next_day_confirm || '',        // 98 sent | yes | no
+                t.next_day_confirm_at || ''      // 99 when customer tapped YES/NO
             ];
         }
 
