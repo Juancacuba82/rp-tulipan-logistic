@@ -289,6 +289,8 @@
 
             const dataToRender = filteredData || currentReleases;
             body.innerHTML = '';
+            const auditBtn = document.getElementById('btn-release-audit');
+            if (auditBtn) auditBtn.style.display = (window.currentUserRole || '').toLowerCase().trim() === 'admin' ? '' : 'none';
 
             // Total Stats Accumulators
             let globalInitialTotal = 0;
@@ -433,8 +435,10 @@
                                     const warn = document.createElement('span');
                                     warn.textContent = ' ⚠';
                                     warn.style.color = '#dc2626';
-                                    warn.style.cursor = 'help';
-                                    warn.title = `Stock shows ${remainingQty} but finished orders suggest ${expected}. Please verify this release.`;
+                                    const canAudit = (window.currentUserRole || '').toLowerCase().trim() === 'admin';
+                                    warn.style.cursor = canAudit ? 'pointer' : 'help';
+                                    warn.title = `Stock shows ${remainingQty} but finished orders suggest ${expected}.` + (canAudit ? ' Click to audit this release.' : ' Please verify this release.');
+                                    if (canAudit) warn.onclick = (e) => { e.stopPropagation(); window.openReleaseAudit(rowData[0]); };
                                     td.appendChild(warn);
                                 }
                             } catch (chkErr) { /* never block the table */ }

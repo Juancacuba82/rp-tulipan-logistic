@@ -853,6 +853,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                             ${row({ key: 'storage', label: 'Storage', color: '#e11d48', bg: '#fff1f2', on: storageOn, extra: `<div style="width:100%;display:flex;flex-direction:column;gap:8px;"><label style="font-size:0.72rem;font-weight:800;color:#9f1239;">Which yard?<select class="osr-amt" data-field="storageDest" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid #fda4af;border-radius:8px;font-weight:800;color:#e11d48;"><option value="RPTULIPAN"${storageDest === 'RPTULIPAN' ? ' selected' : ''}>RPTulipan Yard</option><option value="STORAGE"${storageDest === 'STORAGE' ? ' selected' : ''}>Storage Yard</option></select></label><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><span style="font-size:0.65rem;font-weight:800;color:#9f1239;">/day</span><input type="number" class="osr-amt" data-field="storageDay" value="${num('in-priceperday')}" placeholder="0.00" step="0.01" style="width:88px;padding:6px 8px;border:1px solid #fda4af;border-radius:8px;font-weight:700;"><span style="font-size:0.65rem;font-weight:800;color:#9f1239;">Lift</span><input type="number" class="osr-amt" data-field="storageLift" value="${num('in-liftcost')}" placeholder="0.00" step="0.01" style="width:88px;padding:6px 8px;border:1px solid #fda4af;border-radius:8px;font-weight:700;"></div></div>` })}
                             ${row({ key: 'rent', label: 'Rent', color: '#7c3aed', bg: '#f5f3ff', on: rentOn, extra: `<span style="font-size:0.7rem;font-weight:700;color:#5b21b6;">$</span><input type="number" class="osr-amt" data-field="rent" value="${num('in-rent-price')}" placeholder="0.00" step="0.01" style="width:100px;padding:6px 8px;border:1px solid #c4b5fd;border-radius:8px;font-weight:700;"><select class="osr-amt" data-field="rentPeriod" style="padding:6px 8px;border:1px solid #c4b5fd;border-radius:8px;font-weight:700;font-size:0.75rem;"><option value="monthly"${rentPeriod === 'monthly' ? ' selected' : ''}>Monthly</option><option value="weekly"${rentPeriod === 'weekly' ? ' selected' : ''}>Weekly</option><option value="daily"${rentPeriod === 'daily' ? ' selected' : ''}>Daily</option></select>` })}
 
+                            <div id="osr-stock-note" style="display:none;"></div>
                             <p id="osr-comm-error" style="display:none;margin:0;color:#b91c1c;font-weight:800;font-size:0.8rem;text-align:center;"></p>
                         </div>
                         <div style="padding:16px 22px 20px;display:flex;gap:10px;justify-content:flex-end;border-top:1px solid #e2e8f0;">
@@ -1073,6 +1074,11 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                             ? `Save anyway (${total} missing)`
                             : 'Confirm and save';
                     }
+                    window.ReleaseStock.paintNote(wrap.querySelector('#osr-stock-note'), {
+                        sales: isChecked('sales') && !isChecked('rent'),
+                        storage: isChecked('storage'),
+                        rent: isChecked('rent')
+                    });
                 };
 
                 wrap.addEventListener('input', () => refreshMissingHints());
@@ -1264,27 +1270,35 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const isMoveToYard = document.getElementById('in-move-to-yard')?.checked || false;
                 const isMoveToRentals = !!document.getElementById('in-move-to-rentals')?.checked;
 
-                // --- STOCK LOGIC PREPARATION ---
-                const releasesSource = window.currentReleases || [];
+                // --- RELEASE STOCK RULE (see js/release-stock.js) ---
                 const selectedReleaseNormalized = (selectedRelease || '').trim().toUpperCase();
-                const selectedSizeNormalized = (selectedSize || '').trim().toUpperCase();
-                const releaseExists = releasesSource.some(r => (r[0] || '').trim().toUpperCase() === selectedReleaseNormalized);
-
-                // --- MANUAL DEDUCT TOGGLE (replaces all old automatic rules) ---
-                const manualDeductStock = document.getElementById('in-deduct-stock')?.checked ?? true;
+                const releaseExists = (window.currentReleases || []).some(r => (r[0] || '').trim().toUpperCase() === selectedReleaseNormalized);
                 const prevMoveRow = (editingTripDbId && window.currentTrips)
                     ? window.currentTrips.find(t => t[0] === editingTripDbId) : null;
                 const followMeta = (window.parseMoveMeta && prevMoveRow)
                     ? window.parseMoveMeta(prevMoveRow[25]) : { parentId: null, seq: 1 };
                 const isFollowOnSave = !!followMeta.parentId;
 
-                const isDeductionCandidate = !isFollowOnSave && !isYardSource && (selectedRelease && selectedRelease !== '---' && releaseExists) && manualDeductStock;
+                const orderStockFacts = window.ReleaseStock.factsFromForm({
+                    id: editingTripDbId,
+                    release: selectedRelease,
+                    size: selectedSize,
+                    status: finalizeVal,
+                    source: containerSource
+                });
+                const stockIssue = (releaseExists && !isFollowOnSave)
+                    ? window.ReleaseStock.orderIssue(orderStockFacts, prevMoveRow ? window.ReleaseStock.factsFromRow(prevMoveRow) : null)
+                    : null;
+                if (stockIssue && stockIssue.block) {
+                    showAppNotice(stockIssue.block, 'warning');
+                    return;
+                }
+                if (stockIssue && stockIssue.confirm && !(await showAppConfirm({ title: 'N. Cont', text: stockIssue.confirm }))) return;
+
                 const isYardDeductionCandidate = !isFollowOnSave && isYardSource && yardItemId && isFinalized;
 
                 let wasFinalized = false;
-                let wasDeductionCandidate = false;
                 let wasMoveToYard = false;
-                let oldRelData = null;
 
                 if (editingIndex !== null) {
                     const tripsSource = window.currentTrips || [];
@@ -1294,19 +1308,6 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         wasMoveToYard = !!oldRow[62]; 
                         const oldSource = oldRow[58] || 'RELEASE';
                         const oldYardId = oldRow[59];
-                        const oldRel = (oldRow[4] || '').trim().toUpperCase();
-                        const oldRelExists = releasesSource.some(r => (r[0] || '').trim().toUpperCase() === oldRel);
-                        // Determine wasDeductionCandidate:
-                        // For new orders (index 74 saved), use that value directly.
-                        // For old orders (index 74 is null), fall back to the old booking-number rule.
-                        const savedDeductStock = oldRow[74];
-                        if (savedDeductStock !== null && savedDeductStock !== undefined) {
-                            wasDeductionCandidate = (oldSource === 'RELEASE') && (oldRel && oldRel !== '---' && oldRelExists) && (savedDeductStock === true || savedDeductStock === 'true');
-                        } else {
-                            const oldBookingStr = (oldRow[65] || '').trim();
-                            const oldBookingNumber = oldBookingStr === '---' ? '' : oldBookingStr;
-                            wasDeductionCandidate = (oldSource === 'RELEASE') && (oldRel && oldRel !== '---' && oldRelExists) && (!oldBookingNumber);
-                        }
                         const wasYardDeductionCandidate = (oldSource === 'YARD' || oldSource === 'STORAGE') && oldYardId && wasFinalized;
                         
                         if (wasYardDeductionCandidate) {
@@ -1322,20 +1323,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                                 if (typeof window.updateLocalYardStatus === 'function') window.updateLocalYardStatus(oldYardId, 'AVAILABLE', undefined, null, 1, null);
                             }
                         }
-                        if (wasDeductionCandidate) {
-                            oldRelData = {
-                                release: oldRel,
-                                size: (oldRow[2] || '---').trim().toUpperCase(),
-                                qty: parseInt(oldRow[53]) || 1,
-                                type: oldRow[44],
-                                cond: oldRow[45]
-                            };
-                        }
                     }
                 }
 
-                let revertOld = wasFinalized && wasDeductionCandidate;
-                let deductNew = isFinalized && isDeductionCandidate;
                 const newQtyVal = parseInt(document.getElementById('in-qty')?.value) || 1;
 
                 if (!isYardSource && selectedRelease && selectedRelease !== '---' && typeof window.getLastReleaseStealInfo === 'function') {
@@ -1371,50 +1361,15 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     }
                 }
 
-                // Optimization: skip if nothing changed
-                if (editingIndex !== null) {
-                    const oldRow = window.currentTrips[editingIndex];
-                    const clean = (v) => (v || '').toString().split('(')[0].trim().toUpperCase();
-                    const oldQty = parseInt(oldRow[53]) || 1;
-                    if (clean(oldRow[4]) === clean(selectedRelease) && clean(oldRow[2]) === clean(selectedSize) && (wasFinalized === isFinalized) && (wasDeductionCandidate === isDeductionCandidate) && (oldQty === newQtyVal)) {
-                        revertOld = false; deductNew = false;
-                    }
-                }
-
-                let pendingStockUpdates = [];
+                // Release stock: count the containers of the affected releases BEFORE saving.
+                // Once the order is saved, only the difference is applied to the stock.
                 const stockNotices = [];
-                // Deduct = YES on a finished order, but the release text is not in the inventory:
-                // nothing can be deducted. Tell the user instead of failing silently.
-                if (isFinalized && manualDeductStock && !isFollowOnSave && !isYardSource
-                    && selectedRelease && selectedRelease !== '---' && !releaseExists) {
+                const stockPrevRow = editingIndex !== null ? (window.currentTrips || [])[editingIndex] : null;
+                const stockBefore = await window.ReleaseStock.snapshot([stockPrevRow && stockPrevRow[4], selectedRelease]);
+                const stockShortfall = window.ReleaseStock.shortfall(stockBefore, orderStockFacts);
+                if (stockShortfall) throw new Error(stockShortfall);
+                if (!releaseExists && window.ReleaseStock.countsAsPicked(orderStockFacts)) {
                     stockNotices.push(`Release ${selectedRelease} was not found in Releases inventory, so its stock was NOT deducted.`);
-                }
-                if (deductNew || revertOld) {
-                    if (revertOld && oldRelData) {
-                        let oldRows = releasesSource.filter(r => (r[0] || '').trim().toUpperCase() === oldRelData.release && (r[16] || '').trim().toUpperCase() === oldRelData.size);
-                        // Fallback: if container_size not set in DB, match by release number only
-                        if (oldRows.length === 0) oldRows = releasesSource.filter(r => (r[0] || '').trim().toUpperCase() === oldRelData.release);
-                        if (oldRows.length > 0) pendingStockUpdates.push({ targetReleaseId: oldRows[0][15], stockChange: oldRelData.qty });
-                    }
-                    if (deductNew) {
-                        let matchingRows = releasesSource.filter(r => (r[0] || '').trim().toUpperCase() === selectedReleaseNormalized && (r[16] || '').trim().toUpperCase() === selectedSizeNormalized);
-                        // Fallback: if container_size not set in DB (stored as '---'), match by release number only
-                        if (matchingRows.length === 0) matchingRows = releasesSource.filter(r => (r[0] || '').trim().toUpperCase() === selectedReleaseNormalized);
-                        if (matchingRows.length > 0) {
-                            let totalStockFound = matchingRows.reduce((sum, r) => sum + (parseInt(r[14]) || 0), 0);
-                            
-                            // FIX: Calculate "Effective Stock" by adding back any containers we are returning to this exact same release in this transaction
-                            const priorRevert = pendingStockUpdates.find(u => u.targetReleaseId === matchingRows[0][15]);
-                            if (priorRevert) {
-                                totalStockFound += priorRevert.stockChange;
-                            }
-
-                            if (totalStockFound < newQtyVal) throw new Error("Stock insuficiente en el Release seleccionado.");
-                            pendingStockUpdates.push({ targetReleaseId: matchingRows[0][15], stockChange: -newQtyVal });
-                        } else {
-                            stockNotices.push(`Release ${selectedRelease} (${selectedSize || 'no size'}) was not found, so its stock was NOT deducted.`);
-                        }
-                    }
                 }
 
                 if (isYardDeductionCandidate) {
@@ -1527,7 +1482,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     parseFloat(document.getElementById('in-sales-bank-amt')?.value) || 0, // 71: sales_bank_amt
                     parseFloat(document.getElementById('in-amount-cash-amt')?.value) || 0, // 72: amount_cash_amt
                     parseFloat(document.getElementById('in-amount-bank-amt')?.value) || 0, // 73: amount_bank_amt
-                    document.getElementById('in-deduct-stock')?.checked ?? true              // 74: deduct_stock
+                    window.ReleaseStock.consumesRelease(orderStockFacts)                     // 74: deduct_stock (informational: this order takes containers out of the release)
                 ];
 
                 const prevCashRow = (editingTripDbId && window.currentTrips)
@@ -1790,23 +1745,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 // Done right after the order is saved (before Yard / Rentals steps) so a failure
                 // in those extras can never leave a finished order without its stock movement.
                 // Uses the real value in the database, not the cached copy.
-                {
-                    const stockByRelease = pendingStockUpdates.reduce((acc, u) => {
-                        acc[u.targetReleaseId] = (acc[u.targetReleaseId] || 0) + u.stockChange;
-                        return acc;
-                    }, {});
-                    for (const [releaseId, change] of Object.entries(stockByRelease)) {
-                        if (!change) continue;
-                        try {
-                            const releaseRow = releasesSource.find(r => String(r[15]) === String(releaseId));
-                            await window.applyReleaseStockDelta(releaseId, change, releaseRow);
-                        } catch (stockErr) {
-                            console.error('[Stock] Release stock update failed', { releaseId, change, stockErr });
-                            stockNotices.push(`The order was saved, but the release stock could NOT be updated (${change > 0 ? '+' : ''}${change}). Please check Releases.`);
-                            if (window.logActivity) window.logActivity('STOCK_UPDATE_FAILED', `Release ${releaseId} change ${change} on order ${document.getElementById('in-order')?.value || '---'}: ${stockErr && stockErr.message ? stockErr.message : stockErr}`);
-                        }
-                    }
-                }
+                stockNotices.push(...await window.ReleaseStock.apply(stockBefore));
 
                 // Driver cash: keep the Driver Report (and any settled-week leftover) in step with what was just saved
                 if (typeof window.afterTripCashSaved === 'function') {
@@ -2257,16 +2196,13 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             });
             if (window.syncReceiptVisUi) window.syncReceiptVisUi();
 
-            // Reset deduct-stock to YES by default for new orders
-            const deductChkReset = document.getElementById('in-deduct-stock');
-            if (deductChkReset) deductChkReset.checked = true;
             const proofChk = document.getElementById('in-needs-proof');
             if (proofChk) proofChk.checked = true;
-            if (window.updateDeductButtons) window.updateDeductButtons();
 
             if (typeof window.setContainerSource === 'function') {
                 window.setContainerSource('RELEASE');
             }
+            window.ReleaseStock.refreshNote();
             if (document.getElementById('in-yard-item-id')) {
                 document.getElementById('in-yard-item-id').value = '';
             }
@@ -2541,40 +2477,14 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
 
         window.addRow = addRow;
 
-        window.updateDeductButtons = function() {
-            const chk = document.getElementById('in-deduct-stock');
-            const btnYes = document.getElementById('btn-deduct-yes');
-            const btnNo = document.getElementById('btn-deduct-no');
-            if (!chk || !btnYes || !btnNo) return;
-            if (chk.checked) {
-                btnYes.style.background = '#dc2626'; btnYes.style.color = 'white';
-                btnNo.style.background = 'transparent'; btnNo.style.color = '#64748b';
-            } else {
-                btnYes.style.background = 'transparent'; btnYes.style.color = '#64748b';
-                btnNo.style.background = '#1e293b'; btnNo.style.color = 'white';
-            }
-        };
-
         function tripReservesReleaseQty(row, relNo, excludeTripId) {
             if (!row) return 0;
             if (excludeTripId && String(row[0]) === String(excludeTripId)) return 0;
-            if (window.isFollowOnTrip && window.isFollowOnTrip(row)) return 0;
-            const tripRel = String(row[4] || '').trim().toUpperCase();
-            if (!tripRel || tripRel !== String(relNo || '').trim().toUpperCase()) return 0;
-            const st = String(row[41] || '').toUpperCase();
-            if (st === 'COMPLETE' || st === 'PAID' || st === 'DELIVERED') return 0;
-            const src = String(row[58] || 'RELEASE').toUpperCase();
-            if (src === 'YARD' || src === 'STORAGE') return 0;
-            const deduct = row[74];
-            let willDeduct;
-            if (deduct !== null && deduct !== undefined) {
-                willDeduct = deduct === true || deduct === 'true';
-            } else {
-                const book = String(row[65] || '').trim();
-                willDeduct = !book || book === '---';
-            }
-            if (!willDeduct) return 0;
-            return parseInt(row[53], 10) || 1;
+            const f = window.ReleaseStock.factsFromRow(row);
+            if (!f.release || f.release !== String(relNo || '').trim().toUpperCase()) return 0;
+            if (window.ReleaseStock.isFinished(f) || f.status === 'DELIVERED') return 0;
+            // A pending order holds its containers only if finishing it would take them out of the release.
+            return window.ReleaseStock.consumesRelease(f) ? f.qty : 0;
         }
 
         window.getReleaseOpenSlots = function (relNo, stock, excludeTripId) {
@@ -2740,15 +2650,16 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const row = new Array(75);
             row[0] = t.trip_id || t[0];
             row[1] = t.date || t[1];
+            row[3] = t.n_cont || t[3];
             row[4] = t.release_no || t[4];
             row[5] = t.order_no || t[5];
             row[25] = t.note != null ? t.note : (t[25] || '');
             row[26] = t.service_mode || t[26];
             row[41] = t.status || t[41];
+            row[43] = t.has_sales || t[43];
             row[53] = t.qty != null ? t.qty : t[53];
             row[58] = t.container_source || t[58];
-            row[65] = t.booking_no || t[65];
-            row[74] = (t.deduct_stock !== undefined) ? t.deduct_stock : t[74];
+            row[62] = t.move_to_yard != null ? t.move_to_yard : t[62];
             return row;
         }
 
@@ -2772,44 +2683,6 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const data = await window.getReleaseHoldTrips();
             window.releaseHoldTrips = (data || []).map(holdRowFromTrip);
             return window.releaseHoldTrips;
-        };
-
-        // READ-ONLY CHECK (changes nothing): how much stock a release SHOULD have according to its orders.
-        // Returns null when it cannot be known reliably (data not loaded, list may be cut off,
-        // release row duplicated, or the release also has rentals that move stock outside orders).
-        window.getReleaseExpectedStock = function (relNo, initialQty) {
-            const rel = String(relNo || '').trim().toUpperCase();
-            if (!rel || rel === '---') return null;
-            const holds = window.releaseHoldTrips;
-            if (!Array.isArray(holds) || holds.length === 0 || holds.length >= 3000) return null;
-            const relRows = (window.currentReleases || []).filter(r => String(r[0] || '').trim().toUpperCase() === rel);
-            if (relRows.length !== 1) return null;
-            if (Array.isArray(window.currentRentals) && window.currentRentals.some(r =>
-                String(r.release_no || '').trim().toUpperCase() === rel && !r.is_deleted)) return null;
-
-            let deducted = 0;
-            holds.forEach(row => {
-                if (!row) return;
-                if (String(row[4] || '').trim().toUpperCase() !== rel) return;
-                if (window.isFollowOnTrip && window.isFollowOnTrip(row)) return;
-                const st = String(row[41] || '').toUpperCase();
-                if (st !== 'COMPLETE' && st !== 'PAID') return;
-                const mode = String(row[26] || '').toUpperCase();
-                if (mode === 'RENTAL INVOICE' || mode === 'YARD INVOICE') return;
-                const src = String(row[58] || 'RELEASE').toUpperCase();
-                if (src === 'YARD' || src === 'STORAGE') return;
-                const deduct = row[74];
-                let didDeduct;
-                if (deduct !== null && deduct !== undefined) {
-                    didDeduct = (deduct === true || deduct === 'true');
-                } else {
-                    const book = String(row[65] || '').trim();
-                    didDeduct = !book || book === '---';
-                }
-                if (!didDeduct) return;
-                deducted += parseInt(row[53], 10) || 1;
-            });
-            return Math.max(0, (parseInt(initialQty, 10) || 0) - deducted);
         };
 
         window.syncReleasePickFace = function () {
@@ -3794,20 +3667,6 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 
                 if (window.toggleSplit) window.toggleSplit(s.type);
             });
-
-            // Deduct Stock Toggle (Index 74)
-            const deductStockChk = document.getElementById('in-deduct-stock');
-            if (deductStockChk) {
-                const savedDeduct = rowData[74];
-                if (savedDeduct !== null && savedDeduct !== undefined) {
-                    deductStockChk.checked = (savedDeduct === true || savedDeduct === 'true');
-                } else {
-                    // Old order: infer from booking rule for backward compat
-                    const bkn = (rowData[65] || '').trim();
-                    deductStockChk.checked = !(bkn && bkn !== '---');
-                }
-                if (window.updateDeductButtons) window.updateDeductButtons();
-            }
 
             // Truck / Trailer (Indices 44, 45 ignored for Trips UI)
 
@@ -6828,21 +6687,14 @@ window.duplicateTrip = async function (tripId) {
 };
 
 function orderDeleteInventoryFlags(rowData) {
-    const wasFinalized = (rowData[41] === 'PAID' || rowData[41] === 'COMPLETE');
-    const savedDeductForDel = rowData[74];
-    let wasDeductedFromRelease;
-    if (savedDeductForDel !== null && savedDeductForDel !== undefined) {
-        wasDeductedFromRelease = (savedDeductForDel === true || savedDeductForDel === 'true');
-    } else {
-        const bookingStrDel = (rowData[65] || '').trim();
-        const bookingNumDel = bookingStrDel === '---' ? '' : bookingStrDel;
-        wasDeductedFromRelease = !bookingNumDel;
-    }
-    const isReleaseSourceForDel = (rowData[58] || 'RELEASE') === 'RELEASE';
-    const relNo = rowData[4];
-    const wouldRestockRelease = wasFinalized && relNo && relNo !== '---' && wasDeductedFromRelease && isReleaseSourceForDel;
-    const qtyVal = parseInt(rowData[53]) || 1;
-    return { wasFinalized, wouldRestockRelease, relNo, qtyVal, wasToYard: !!rowData[62] };
+    const facts = window.ReleaseStock.factsFromRow(rowData);
+    return {
+        wasFinalized: window.ReleaseStock.isFinished(facts),
+        wouldRestockRelease: window.ReleaseStock.countsAsPicked(facts),
+        relNo: rowData[4],
+        containers: facts.numbers,
+        wasToYard: !!rowData[62]
+    };
 }
 
 function filterRentalsForCalendarOrder(rowData, rentalList) {
@@ -6941,7 +6793,9 @@ window.assessOrderDeleteRisk = async function(rowData) {
     if (!inv.wasFinalized) {
         bullets.push('La orden está pendiente: no se devolverá stock a Releases.');
     } else if (inv.wouldRestockRelease) {
-        bullets.push(`Se sumarían ${inv.qtyVal} unidad(es) al release ${inv.relNo} en Releases.`);
+        bullets.push(inv.containers.length
+            ? `Se liberarían ${inv.containers.join(', ')} en el release ${inv.relNo} (si no están en otra orden).`
+            : `Esta orden cuenta en el release ${inv.relNo} pero no tiene N. Cont: no se devolverá stock. Revisa Releases.`);
     } else if ((rowData[58] || 'RELEASE') !== 'RELEASE') {
         bullets.push('Origen Yard/Storage: puede revertirse el ítem de yard usado en la salida.');
     } else {
@@ -7131,60 +6985,11 @@ window.performOrderDeletion = async function(rowData, skipAlertAndReload = false
     };
 
     // --- STOCK REVERSION LOGIC ---
+    // Count the containers of this release before deleting; the difference is applied after the delete.
     const wasFinalized = (rowData[41] === 'PAID' || rowData[41] === 'COMPLETE');
-    const mode = rowData[26];
-    const relNo = rowData[4];
-    const size = rowData[2];
-    const type = rowData[44];
-    const cond = rowData[45];
-    const qtyVal = parseInt(rowData[53]) || 1;
-
-    // Determine if stock was deducted when this order was saved
-    const savedDeductForDel = rowData[74];
-    let wasDeductedFromRelease;
-    if (savedDeductForDel !== null && savedDeductForDel !== undefined) {
-        // New orders: use the saved toggle value directly
-        wasDeductedFromRelease = (savedDeductForDel === true || savedDeductForDel === 'true');
-    } else {
-        // Backward compat: no DB column yet — restore if no booking number present
-        // (any finalized RELEASE order without a booking was deducted)
-        const bookingStrDel = (rowData[65] || '').trim();
-        const bookingNumDel = bookingStrDel === '---' ? '' : bookingStrDel;
-        wasDeductedFromRelease = !bookingNumDel;
-    }
-    const isReleaseSourceForDel = (rowData[58] || 'RELEASE') === 'RELEASE';
-
-    if (opts.revertReleaseStock && wasFinalized && relNo && relNo !== '---' && wasDeductedFromRelease && isReleaseSourceForDel) {
-        console.log(`Reverting stock for deleted trip: ${relNo}, ${size}, Qty: ${qtyVal}`);
-        
-        // Ensure releases are loaded
-        if (!window.currentReleases || window.currentReleases.length === 0) {
-            if (window.loadReleasesData) await window.loadReleasesData();
-        }
-
-        // Robust matching: trim and uppercase
-        const relNoNorm = String(relNo || '').trim().toUpperCase();
-        const sizeNorm = String(size || '').trim().toUpperCase();
-        const typeNorm = String(type || '').trim().toUpperCase();
-        const condNorm = String(cond || '').trim().toUpperCase();
-
-        // Find exact match
-        const match = window.currentReleases.find(r => 
-            String(r[0] || '').trim().toUpperCase() === relNoNorm && 
-            String(r[16] || '').trim().toUpperCase() === sizeNorm &&
-            String(r[2] || '').trim().toUpperCase() === typeNorm &&
-            String(r[3] || '').trim().toUpperCase() === condNorm
-        ) || window.currentReleases.find(r => String(r[0] || '').trim().toUpperCase() === relNoNorm); // Fallback to just Rel No
-
-        if (match) {
-            const releaseUuid = match[15];
-            console.log(`Adjusting stock for release ${relNo}: +${qtyVal}`);
-            // Uses the real database value (not the cache) and updates the cache itself
-            await window.applyReleaseStockDelta(releaseUuid, qtyVal, match);
-                
-            if (window.loadReleasesData) await window.loadReleasesData(false);
-        }
-    }
+    const stockBefore = (opts.revertReleaseStock && window.ReleaseStock.countsAsPicked(window.ReleaseStock.factsFromRow(rowData)))
+        ? await window.ReleaseStock.snapshot([rowData[4]])
+        : null;
 
     // --- YARD STOCK CLEANUP ---
     // When deleting a COMPLETE "Move to Yard" order, auto-delete the yard entry too.
@@ -7259,6 +7064,12 @@ window.performOrderDeletion = async function(rowData, skipAlertAndReload = false
     await deleteTrip(rowData[0]); // This is trip_id
     for (const mid of extraMoveIds) {
         try { await deleteTrip(mid); } catch (e) { console.warn('Could not delete linked move', mid, e); }
+    }
+
+    if (stockBefore) {
+        const stockNotices = await window.ReleaseStock.apply(stockBefore);
+        if (stockNotices.length) window.showAppNotice(stockNotices.join(' '), 'warning');
+        if (window.loadReleasesData) await window.loadReleasesData(false);
     }
 
     const idsGone = new Set([rowData[0], ...extraMoveIds]);

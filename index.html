@@ -22,9 +22,9 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- supabase-client.js must execute synchronously: inline scripts use db, signIn, checkAuth, etc. -->
-    <script src="./supabase-client.js?v=23"></script>
+    <script src="./supabase-client.js?v=24"></script>
     <script src="./js/force-uppercase.js?v=3"></script>
-    <script src="./js/data-mapping.js?v=34"></script>
+    <script src="./js/data-mapping.js?v=35"></script>
     <script src="./js/driver-trip-start.js?v=18"></script>
     <script src="./js/route-stop.js?v=21"></script>
     <script src="./js/stop-payment.js?v=7"></script>
@@ -33,9 +33,11 @@
     <script src="./js/realtime-sync.js?v=10" defer></script>
     <!-- Feature modules: safe to defer since they register on window.* and are called lazily -->
     <script src="./js/data-managers.js?v=1718" defer></script>
-    <script src="./js/delivery-calendar.js?v=1778" defer></script>
+    <script src="./js/release-stock.js?v=1" defer></script>
+    <script src="./js/delivery-calendar.js?v=1779" defer></script>
     <script src="./js/driver-settlements.js?v=1720" defer></script>
-    <script src="./js/releases.js?v=1706" defer></script>
+    <script src="./js/releases.js?v=1707" defer></script>
+    <script src="./js/release-audit.js?v=1" defer></script>
     <script src="./js/profit-expenses.js?v=1738" defer></script>
     <script src="./js/company-money.js?v=40" defer></script>
 
@@ -56,7 +58,7 @@
     <script src="./js/csv-import.js?v=16" defer></script>
 
     <!-- PDF & Email Service Libraries -->
-    <script src="./js/recycle-bin.js?v=4" defer></script>
+    <script src="./js/recycle-bin.js?v=5" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
@@ -2082,28 +2084,8 @@
                             </div>
                         </div>
 
-                        <!-- DEDUCT RELEASE STOCK TOGGLE -->
-                        <div class="form-group" id="deduct-stock-group"
-                            style="margin-top: 6px; margin-bottom: 12px; display: block;">
-                            <label class="sidebar-label-btn"
-                                style="font-weight: 800; display: flex; align-items: center; gap: 5px; margin-bottom: 4px;">
-                                <i class="fas fa-bolt"></i> Deduct Stock?
-                            </label>
-                            <div
-                                style="display: flex; gap: 5px; background: #f1f5f9; padding: 4px; border-radius: 10px;">
-                                <button type="button" id="btn-deduct-yes"
-                                    onclick="document.getElementById('in-deduct-stock').checked=true; window.updateDeductButtons && window.updateDeductButtons();"
-                                    style="flex: 1; border: none; padding: 8px 4px; border-radius: 8px; font-weight: 900; font-size: 0.72rem; cursor: pointer; transition: all 0.2s; background: #dc2626; color: white; white-space: nowrap;">
-                                    <i class="fas fa-minus-circle"></i> YES – DEDUCT
-                                </button>
-                                <button type="button" id="btn-deduct-no"
-                                    onclick="document.getElementById('in-deduct-stock').checked=false; window.updateDeductButtons && window.updateDeductButtons();"
-                                    style="flex: 1; border: none; padding: 8px 4px; border-radius: 8px; font-weight: 900; font-size: 0.72rem; cursor: pointer; transition: all 0.2s; background: transparent; color: #64748b; white-space: nowrap;">
-                                    <i class="fas fa-ban"></i> NO
-                                </button>
-                            </div>
-                            <input type="checkbox" id="in-deduct-stock" style="display:none;" checked>
-                        </div>
+                        <!-- Read-only: whether this order takes containers out of the release (js/release-stock.js) -->
+                        <div id="stock-effect-note" style="display: none;"></div>
 
                         <!-- NEW: YARD STOCK SELECTION (Hidden by default) -->
                         <div class="form-group" id="yard-group-container" style="display: none;">
@@ -3784,6 +3766,9 @@
 
                                 <button type="button" id="btn-refresh-releases" class="btn-module-refresh" onclick="window.refreshReleasesModule()" title="Refresh Releases from database">
                                     <i class="fas fa-sync-alt"></i> Refresh
+                                </button>
+                                <button type="button" id="btn-release-audit" class="btn-module-refresh" style="display: none;" onclick="window.openReleaseAudit()" title="Compare each release's stock with its finished orders">
+                                    <i class="fas fa-clipboard-check"></i> Audit stock
                                 </button>
                                 <button onclick="resetReleasesFilters()" class="btn-reset-modern"
                                     style="margin-top: 0;">
@@ -8376,24 +8361,6 @@
             if (rentalGroup) rentalGroup.style.display = (mode === 'RENT') ? 'block' : 'none';
         }
 
-        function autoToggleDeductStock() {
-            const chkYard = document.getElementById('in-flag1')?.checked || false;
-            const chkTransport = document.getElementById('in-flag2')?.checked || false;
-            const chkSales = document.getElementById('in-flag3')?.checked || false;
-            const chkToYard = document.getElementById('in-move-to-yard')?.checked || false;
-            const deductChk = document.getElementById('in-deduct-stock');
-
-            if (!deductChk) return;
-
-            if (chkSales || chkToYard || chkYard) {
-                deductChk.checked = true;
-            } else if (chkTransport) {
-                deductChk.checked = false;
-            }
-
-            if (window.updateDeductButtons) window.updateDeductButtons();
-        }
-
         function calculateYardTotal() {
             const listContainer = document.getElementById('yard-services-list');
             if (!listContainer) return;
@@ -8541,15 +8508,6 @@
                     }
                 }
 
-                // Automatically set deduct stock to true when Yard is selected
-                if (isChecked) {
-                    const deductChk = document.getElementById('in-deduct-stock');
-                    if (deductChk) {
-                        deductChk.checked = true;
-                        if (window.updateDeductButtons) window.updateDeductButtons();
-                    }
-                }
-
                 if (yr) yr.style.display = isChecked ? 'flex' : 'none';
 
                 if (!isChecked && clearValues) {
@@ -8560,7 +8518,7 @@
                     if (yardHidden) yardHidden.value = 'NO';
                 }
             }
-            autoToggleDeductStock();
+            if (window.ReleaseStock) window.ReleaseStock.refreshNote();
         }
         window.toggleYardRate = toggleYardRate;
 
@@ -8619,7 +8577,7 @@
                 if (extraPm) extraPm.value = 'bank';
                 if (window.syncCalendarRouteStopUI) window.syncCalendarRouteStopUI();
             }
-            autoToggleDeductStock();
+            if (window.ReleaseStock) window.ReleaseStock.refreshNote();
         }
         window.toggleTransport = toggleTransport;
 
@@ -8646,7 +8604,7 @@
                     }
                 }
             }
-            autoToggleDeductStock();
+            if (window.ReleaseStock) window.ReleaseStock.refreshNote();
         }
         window.toggleSalesPrice = toggleSalesPrice;
 
@@ -8666,7 +8624,7 @@
                 calendarSetVal('in-priceperday', '');
                 calendarSetVal('in-liftcost', '');
             }
-            autoToggleDeductStock();
+            if (window.ReleaseStock) window.ReleaseStock.refreshNote();
         }
         window.toggleToYardDestSelect = toggleToYardDestSelect;
 
@@ -8691,7 +8649,7 @@
                 calendarSetVal('in-nextdue', '');
                 calendarSetChk('in-rentpaid', false);
             }
-            autoToggleDeductStock();
+            if (window.ReleaseStock) window.ReleaseStock.refreshNote();
         }
         window.toggleRentals = toggleRentals;
 
@@ -9704,8 +9662,8 @@
     <script src="./js/form-inventor.js?v=20"></script>
     <script src="./js/cust-invoice.js?v=20"></script>
     <script src="./js/calls.js?v=15"></script>
-    <script src="./js/rentals.js?v=123"></script>
-    <script src="./js/yard-stock.js?v=127"></script>
+    <script src="./js/rentals.js?v=124"></script>
+    <script src="./js/yard-stock.js?v=128"></script>
     <!-- Hidden Rendering Container for PDF Generation -->
     <div id="receipt-pdf-render" style="position:fixed; top:-9999px; left:-9999px; width:210mm; background:white;">
     </div>

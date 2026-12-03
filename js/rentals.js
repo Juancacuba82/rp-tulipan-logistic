@@ -740,45 +740,6 @@
         if (currentVal) sel.value = currentVal;
     }
 
-    // --- STOCK MANAGEMENT HELPER (STOCK ONLY - PROTECT IN) ---
-    async function adjustReleaseStock(releaseNo, delta) {
-        if (!releaseNo || releaseNo === '---') return;
-        
-        const sc = window.db || (typeof db !== 'undefined' ? db : (typeof supabase !== 'undefined' ? supabase : null));
-        if (!sc) return;
-
-        try {
-            const cleanRelNo = releaseNo.toString().trim();
-            
-            // Solo necesitamos el ID y el total_stock actual
-            const { data, error } = await sc.from('releases')
-                .select('id, total_stock')
-                .eq('release_no', cleanRelNo)
-                .or('is_deleted.eq.false,is_deleted.is.null')
-                .maybeSingle();
-            
-            if (data) {
-                const newTotalStock = Math.max(0, (parseInt(data.total_stock) || 0) + delta);
-                
-                // ACTUALIZAR SOLO TOTAL_STOCK (Protege la columna IN)
-                const { error: upError } = await sc.from('releases')
-                    .update({ total_stock: newTotalStock })
-                    .eq('id', data.id);
-                
-                if (!upError) {
-                    console.log("Stock Update OK for " + cleanRelNo + " => new total_stock:", newTotalStock);
-                    if (window.loadReleasesData) window.loadReleasesData();
-                } else {
-                    console.error("DB Update Error:", upError);
-                }
-            } else {
-                console.warn("Release not found in DB:", cleanRelNo, error);
-            }
-        } catch (err) {
-            console.error("Critical error in adjustReleaseStock:", err);
-        }
-    }
-
     function findTripForRentalRow(row) {
         if (!row) return null;
         const cont = (row.container_no || '').toString().trim().toUpperCase();
@@ -1360,25 +1321,6 @@
                 alert("Error: Rentals can only be created from the Delivery Calendar (select 'Rent' service).");
                 return;
             }
-            if (editingRentalId) {
-                const wasActive = (originalRentalState.status === 'ACTIVE');
-                const isActive = (status === 'ACTIVE');
-                const relChanged = (originalRentalState.release_no !== releaseNo);
-
-                // Stock management remains unchanged
-
-
-                // Adjust Stock
-                if (wasActive && !isActive) {
-                    await adjustReleaseStock(originalRentalState.release_no, 1);
-                } else if (!wasActive && isActive) {
-                    await adjustReleaseStock(releaseNo, -1);
-                } else if (wasActive && isActive && relChanged) {
-                    await adjustReleaseStock(originalRentalState.release_no, 1);
-                    await adjustReleaseStock(releaseNo, -1);
-                }
-            }
-
             let resultData = null;
             if (editingRentalId) {
                 const { data: updatedData, error } = await db.from('rentals').update(payload).eq('id', editingRentalId).select();
@@ -1470,11 +1412,7 @@
         }
         if (!confirm("Are you sure you want to delete this rental record?")) return;
 
-        const row = window.currentRentals.find(r => r.id === editingRentalId);
         try { 
-            if (row && row.status === 'ACTIVE' && row.release_no) {
-                await adjustReleaseStock(row.release_no, 1);
-            }
             await deleteRental(editingRentalId); 
             
             // Local-first removal

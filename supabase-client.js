@@ -752,7 +752,7 @@ window.getReleases = getReleases;
 async function getReleaseHoldTrips() {
     try {
         const { data, error } = await db.from('trips')
-            .select('trip_id, release_no, qty, deduct_stock, status, container_source, booking_no, service_mode, note, order_no, date')
+            .select('trip_id, release_no, qty, n_cont, status, container_source, has_sales, move_to_yard, service_mode, note, order_no, date')
             .or('is_deleted.eq.false,is_deleted.is.null')
             .not('release_no', 'is', null)
             .neq('release_no', '')

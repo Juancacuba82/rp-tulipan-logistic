@@ -2135,13 +2135,9 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         if (source === 'RELEASE') {
             releaseGroup.style.display = 'block';
             yardGroup.style.display = 'none';
-            const deductGroup = document.getElementById('deduct-stock-group');
-            if (deductGroup) deductGroup.style.display = 'block';
         } else {
             releaseGroup.style.display = 'none';
             yardGroup.style.display = 'block';
-            const deductGroup = document.getElementById('deduct-stock-group');
-            if (deductGroup) deductGroup.style.display = 'none';
 
             // Load and update selectors based on source (YARD or STORAGE)
             loadYardData().then(() => {
@@ -2154,6 +2150,7 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
                 }
             });
         }
+        if (window.ReleaseStock) window.ReleaseStock.refreshNote();
     };
 
     window.autoPopulateFromYard = function (sel) {

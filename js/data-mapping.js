@@ -223,7 +223,7 @@
                 t.sales_bank_amt || 0,          // 71  NEW — Split amount bank for sales
                 t.amount_cash_amt || 0,         // 72  NEW — Split amount cash for amount
                 t.amount_bank_amt || 0,         // 73  NEW — Split amount bank for amount
-                t.deduct_stock !== null && t.deduct_stock !== undefined ? t.deduct_stock : null, // 74 — Manual deduct stock toggle (null = use backward compat logic)
+                t.deduct_stock !== null && t.deduct_stock !== undefined ? t.deduct_stock : null, // 74 — Informational: this order takes containers out of its Release (set on save; stock itself is counted by container number, see release-stock.js)
                 t.invoiced_services || null,    // 75 — Invoiced Services
                 t.cash_collector || '',         // 76 — office | driver
                 parseFloat(t.driver_cash_held) || 0, // 77 — open cash still with driver

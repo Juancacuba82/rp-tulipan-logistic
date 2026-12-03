@@ -304,6 +304,12 @@ window.loadRecycleBin = async function() {
 window.restoreRecord = async function(table, idValue) {
     if (!confirm(`¿Estás seguro de que quieres RESTAURAR este registro? Volverá a aparecer en el sistema.`)) return;
     try {
+        // A restored order counts again in its release: apply the difference afterwards.
+        let stockBefore = null;
+        if (table === 'trips' && window.ReleaseStock) {
+            const { data: trip } = await window.db.from('trips').select('release_no').eq('trip_id', idValue).maybeSingle();
+            stockBefore = await window.ReleaseStock.snapshot([trip && trip.release_no]);
+        }
         const rpc = await window.db.rpc('admin_restore_record', { p_table: table, p_id: String(idValue) });
         let error = rpc.error;
         if (error && rbIsMissingRpc(error, 'admin_restore_record')) {
@@ -316,6 +322,11 @@ window.restoreRecord = async function(table, idValue) {
             error = fallback.error;
         }
         if (error) throw error;
+
+        if (stockBefore) {
+            const stockNotices = await window.ReleaseStock.apply(stockBefore);
+            if (stockNotices.length) alert(stockNotices.join('\n'));
+        }
 
         if (window.logActivity) window.logActivity("RESTORED_RECORD", `[${new Date().toLocaleString()}] Restauró registro en ${table} ID: ${idValue}`);
 
