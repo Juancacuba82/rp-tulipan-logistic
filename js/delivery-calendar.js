@@ -310,6 +310,56 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
         }
         window.showAppNotice = showAppNotice;
 
+        function showAppConfirm(opts) {
+            return new Promise((resolve) => {
+                let el = document.getElementById('calendar-app-confirm');
+                if (!el) {
+                    el = document.createElement('div');
+                    el.id = 'calendar-app-confirm';
+                    el.className = 'simple-modal';
+                    el.style.zIndex = '100060';
+                    el.innerHTML = `
+                        <div class="modal-content" style="width:min(440px,92vw);border-top:5px solid #ea580c;padding:0;">
+                            <div style="padding:22px 22px 8px;">
+                                <h3 id="calendar-app-confirm-title" style="margin:0 0 10px;font-size:1.15rem;font-weight:800;color:#1e293b;"></h3>
+                                <p id="calendar-app-confirm-text" style="margin:0;font-size:0.95rem;font-weight:600;color:#334155;line-height:1.45;"></p>
+                            </div>
+                            <div style="display:flex;gap:10px;justify-content:flex-end;padding:16px 22px 20px;">
+                                <button type="button" id="calendar-app-confirm-no" style="padding:10px 16px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:800;cursor:pointer;color:#334155;">Cancelar</button>
+                                <button type="button" id="calendar-app-confirm-yes" style="padding:10px 16px;border-radius:8px;border:none;background:#ea580c;color:#fff;font-weight:800;cursor:pointer;">Continuar</button>
+                            </div>
+                        </div>`;
+                    document.body.appendChild(el);
+                    el.addEventListener('click', (e) => {
+                        if (e.target === el && el._resolve) {
+                            el.style.display = 'none';
+                            const r = el._resolve;
+                            el._resolve = null;
+                            r(false);
+                        }
+                    });
+                    document.getElementById('calendar-app-confirm-no').addEventListener('click', () => {
+                        el.style.display = 'none';
+                        const r = el._resolve;
+                        el._resolve = null;
+                        if (r) r(false);
+                    });
+                    document.getElementById('calendar-app-confirm-yes').addEventListener('click', () => {
+                        el.style.display = 'none';
+                        const r = el._resolve;
+                        el._resolve = null;
+                        if (r) r(true);
+                    });
+                }
+                if (el._resolve) el._resolve(false);
+                document.getElementById('calendar-app-confirm-title').textContent = (opts && opts.title) || 'Confirmar';
+                document.getElementById('calendar-app-confirm-text').textContent = (opts && opts.text) || '';
+                el._resolve = resolve;
+                el.style.display = 'flex';
+            });
+        }
+        window.showAppConfirm = showAppConfirm;
+
         // Changes releases.total_stock by a delta using the REAL value in the database
         // (never the cached copy) and only writes if nobody changed it in between.
         // Retries a few times so two saves at once cannot overwrite each other.
@@ -1235,6 +1285,39 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 let deductNew = isFinalized && isDeductionCandidate;
                 const newQtyVal = parseInt(document.getElementById('in-qty')?.value) || 1;
 
+                if (!isYardSource && selectedRelease && selectedRelease !== '---' && typeof window.getLastReleaseStealInfo === 'function') {
+                    const preSteal = window.getLastReleaseStealInfo(
+                        selectedRelease,
+                        formReleaseStock(selectedRelease),
+                        editingTripDbId,
+                        newQtyVal
+                    );
+                    if (preSteal.kind === 'qty_too_high') {
+                        showAppNotice(
+                            'La orden más vieja solo reserva ' + (preSteal.holdQty || 1) + ' en ' + selectedRelease + '. Con QTY ' + newQtyVal + ' no se puede usar.',
+                            'warning'
+                        );
+                        return;
+                    }
+                    const pendingSteal = window._pendingReleaseSteal;
+                    const alreadyConfirmed = pendingSteal
+                        && String(pendingSteal.relNo || '').trim().toUpperCase() === String(selectedRelease).trim().toUpperCase()
+                        && pendingSteal.fromTripId;
+                    if (preSteal.kind === 'steal' && !alreadyConfirmed) {
+                        const orderLabel = String((preSteal.holder && preSteal.holder[5]) || preSteal.holder[0] || '').trim() || 'pending';
+                        const ok = await showAppConfirm({
+                            title: 'Release reservado',
+                            text: 'El release ' + selectedRelease + ' está en la orden más vieja ' + orderLabel + '. Al guardar esta orden se vaciará ahí y pasará acá.'
+                        });
+                        if (!ok) return;
+                        window._pendingReleaseSteal = {
+                            relNo: selectedRelease,
+                            fromTripId: preSteal.holder[0],
+                            fromOrderNo: preSteal.holder[5] || ''
+                        };
+                    }
+                }
+
                 // Optimization: skip if nothing changed
                 if (editingIndex !== null) {
                     const oldRow = window.currentTrips[editingIndex];
@@ -1617,6 +1700,38 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     masterErr = retry.error;
                 }
                 if (masterErr) throw masterErr;
+
+                // Last reserved container: after this order is saved, drop the release
+                // from the pending order that was holding it.
+                {
+                    const stealRel = (selectedRelease || '').trim();
+                    const pendingSteal = window._pendingReleaseSteal;
+                    if (stealRel && stealRel !== '---' && !isYardSource
+                        && pendingSteal
+                        && String(pendingSteal.relNo || '').trim().toUpperCase() === stealRel.toUpperCase()
+                        && pendingSteal.fromTripId) {
+                        const holders = typeof window.getReleaseHolders === 'function'
+                            ? window.getReleaseHolders(stealRel, finalTripId)
+                            : [];
+                        const fromId = pendingSteal.fromTripId;
+                        const fromRow = holders.find(h => String(h[0]) === String(fromId))
+                            || oldestReleaseHolder(holders);
+                        if (fromId && String(fromId) !== String(finalTripId) && fromRow) {
+                            try {
+                                await updateTrip(fromId, { release_no: '---' });
+                                clearTripReleaseLocal(fromId);
+                                const fromOrder = (pendingSteal && pendingSteal.fromOrderNo) || fromRow[5];
+                                if (fromOrder && String(fromOrder) !== '---') {
+                                    stockNotices.push('Release ' + stealRel + ' se sacó de la orden ' + fromOrder + '.');
+                                }
+                            } catch (stealErr) {
+                                console.error('[Release steal] could not clear old order', stealErr);
+                                stockNotices.push('Esta orden se guardó, pero no se pudo vaciar el release en la orden anterior.');
+                            }
+                        }
+                    }
+                    clearPendingReleaseSteal();
+                }
 
                 // --- STOCK UPDATE (RELEASES) ---
                 // Done right after the order is saved (before Yard / Rentals steps) so a failure
@@ -2023,6 +2138,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             editingIndex = null;
             editingTripDbId = null;
             window.editingTripDbId = null;
+            window._pendingReleaseSteal = null;
             if (typeof window.syncCalendarDriverStartUI === 'function') window.syncCalendarDriverStartUI();
             if (typeof window.syncCalendarRouteStopUI === 'function') window.syncCalendarRouteStopUI();
             if (typeof window.selectStopPayPlan === 'function') window.selectStopPayPlan('');
@@ -2425,10 +2541,151 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             return (parseInt(stock, 10) || 0) - reserved;
         };
 
+        function eachReleaseHoldPoolRow(fn) {
+            const pools = [];
+            if (window.releaseHoldTrips && window.releaseHoldTrips.length) pools.push(window.releaseHoldTrips);
+            if (window.allTripsUnfiltered && window.allTripsUnfiltered.length) pools.push(window.allTripsUnfiltered);
+            if (window.currentTrips && window.currentTrips.length) pools.push(window.currentTrips);
+            const seen = new Set();
+            pools.forEach(list => {
+                list.forEach(row => {
+                    const id = row && row[0];
+                    if (id) {
+                        if (seen.has(String(id))) return;
+                        seen.add(String(id));
+                    }
+                    fn(row);
+                });
+            });
+        }
+
+        window.getReleaseHolders = function (relNo, excludeTripId) {
+            const holders = [];
+            eachReleaseHoldPoolRow(row => {
+                const qty = tripReservesReleaseQty(row, relNo, excludeTripId);
+                if (qty > 0) holders.push(row);
+            });
+            return holders;
+        };
+
+        function tripHoldDateMs(row) {
+            const d = Date.parse(row && row[1]);
+            return Number.isFinite(d) ? d : 0;
+        }
+
+        function oldestReleaseHolder(holders) {
+            if (!holders || !holders.length) return null;
+            return [...holders].sort((a, b) => {
+                const da = tripHoldDateMs(a);
+                const db = tripHoldDateMs(b);
+                if (da !== db) return da - db;
+                return String(a[0] || '').localeCompare(String(b[0] || ''));
+            })[0];
+        }
+
+        window.getLastReleaseStealInfo = function (relNo, stock, excludeTripId, requestedQty) {
+            const stockN = parseInt(stock, 10) || 0;
+            const qty = parseInt(requestedQty, 10) || 1;
+            const open = window.getReleaseOpenSlots(relNo, stockN, excludeTripId);
+            if (open >= qty) return { kind: 'open', open, stock: stockN };
+            if (stockN <= 0) return { kind: 'no_stock', open, stock: stockN };
+            const holders = window.getReleaseHolders(relNo, excludeTripId);
+            if (!holders.length) return { kind: 'no_stock', open, stock: stockN };
+            const holder = oldestReleaseHolder(holders);
+            const holdQty = parseInt(holder && holder[53], 10) || 1;
+            if (qty > holdQty) {
+                return { kind: 'qty_too_high', open, stock: stockN, holders, holder, qty, holdQty };
+            }
+            return { kind: 'steal', open, stock: stockN, holder, holders, holdQty };
+        };
+
+        function formReleaseStock(relNo) {
+            const want = String(relNo || '').trim().toUpperCase();
+            if (!want) return 0;
+            return (window.currentReleases || []).reduce((sum, r) => {
+                const no = String(Array.isArray(r) ? r[0] : (r.release_no || '')).trim().toUpperCase();
+                if (no !== want) return sum;
+                const stock = Array.isArray(r) ? Number(r[14]) : Number(r.total_stock);
+                return sum + (parseInt(stock, 10) || 0);
+            }, 0);
+        }
+
+        function formRequestedQty() {
+            return parseInt(document.getElementById('in-qty')?.value, 10) || 1;
+        }
+
+        function editingTripIdForRelease() {
+            return window.editingTripDbId || editingTripDbId || null;
+        }
+
+        function clearPendingReleaseSteal() {
+            window._pendingReleaseSteal = null;
+        }
+
+        function clearTripReleaseLocal(tripId) {
+            if (!tripId) return;
+            const id = String(tripId);
+            const patch = (row) => {
+                if (row && String(row[0]) === id) row[4] = '---';
+            };
+            (window.currentTrips || []).forEach(patch);
+            (window.allTripsUnfiltered || []).forEach(patch);
+            (window.releaseHoldTrips || []).forEach(patch);
+            if (typeof window.removeReleaseHoldTrip === 'function') window.removeReleaseHoldTrip(tripId);
+        }
+
+        window.applyPickedReleaseOption = function (relSel, thisKey, relNo) {
+            if (!relSel) return;
+            let picked = false;
+            if (thisKey) {
+                for (let i = 0; i < relSel.options.length; i++) {
+                    if (relSel.options[i].dataset && relSel.options[i].dataset.key === thisKey) {
+                        relSel.selectedIndex = i;
+                        picked = true;
+                        break;
+                    }
+                }
+            }
+            if (!picked) relSel.value = relNo;
+            const relMan = document.getElementById('in-release');
+            if (relMan) relMan.value = relNo;
+            relSel.dispatchEvent(new Event('change', { bubbles: true }));
+            if (window.syncReleasePickFace) window.syncReleasePickFace();
+        };
+
+        window.clearPickedRelease = function () {
+            const relSel = document.getElementById('in-release-sel');
+            const relMan = document.getElementById('in-release');
+            if (relSel) relSel.selectedIndex = 0;
+            if (relMan) relMan.value = '';
+            clearPendingReleaseSteal();
+            if (window.syncReleasePickFace) window.syncReleasePickFace();
+        };
+
+        window.recheckPendingReleaseStealQty = function () {
+            const steal = window._pendingReleaseSteal;
+            if (!steal || !steal.relNo) return;
+            const qty = formRequestedQty();
+            const info = window.getLastReleaseStealInfo(
+                steal.relNo,
+                formReleaseStock(steal.relNo),
+                editingTripIdForRelease(),
+                qty
+            );
+            if (info.kind !== 'qty_too_high') return;
+            window.clearPickedRelease();
+            showAppNotice(
+                'La orden más vieja solo reserva ' + (info.holdQty || 1) + ' en ' + steal.relNo + '. Con QTY ' + qty + ' no se puede usar.',
+                'warning'
+            );
+        };
+
         function holdRowFromTrip(t) {
             const row = new Array(75);
             row[0] = t.trip_id || t[0];
+            row[1] = t.date || t[1];
             row[4] = t.release_no || t[4];
+            row[5] = t.order_no || t[5];
             row[25] = t.note != null ? t.note : (t[25] || '');
             row[26] = t.service_mode || t[26];
             row[41] = t.status || t[41];
@@ -2641,6 +2898,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     const isSelected = currentVal && String(currentVal).trim().toUpperCase() === relUp;
                     const isCurrent = isSelected || (editingRelKeep && editingRelKeep === relUp);
                     const full = open <= 0;
+                    const stealable = full && item.totalStock > 0;
                     if (full && item.totalStock <= 0 && !isCurrent) return;
                     const displayText = full
                         ? `${item.relNo} - ${item.size} - ${item.city}  ·  reserved`
@@ -2656,10 +2914,10 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     opt.dataset.grade = item.grade || '';
                     opt.dataset.pickup = item.pickup;
                     opt.dataset.openSlots = String(open);
-                    if (full && !isCurrent) {
-                        opt.disabled = true;
-                        opt.style.color = '#b91c1c';
-                        opt.style.backgroundColor = '#fee2e2';
+                    opt.dataset.lastReserved = stealable ? '1' : '0';
+                    if (full && stealable && !isCurrent) {
+                        opt.style.color = '#9a3412';
+                        opt.style.backgroundColor = '#ffedd5';
                         opt.style.fontWeight = '800';
                     } else if (full && isCurrent) {
                         opt.style.color = '#b91c1c';
@@ -2717,34 +2975,56 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     const isSelected = currentVal && String(currentVal).trim().toUpperCase() === relUp;
                     const isCurrent = isSelected || (editingRelKeep && editingRelKeep === relUp);
                     const full = open <= 0;
+                    const stealable = full && item.totalStock > 0;
                     if (full && item.totalStock <= 0 && !isCurrent) return;
                     const row = document.createElement('div');
-                    row.className = 'rel-pick-item ' + (full && !isCurrent ? 'full' : 'ok');
+                    row.className = 'rel-pick-item ' + (full && !isCurrent
+                        ? (stealable ? 'stealable' : 'full')
+                        : 'ok');
                     if (isSelected && (!selKeyNow || selKeyNow === thisKey)) row.classList.add('active');
                     row.textContent = full
                         ? `${item.relNo} - ${item.size} - ${item.city}  ·  reserved`
                         : `${item.relNo} - ${item.size} - ${item.city}  ·  ${open} remaining`;
                     row.dataset.value = item.relNo;
-                    if (full && !isCurrent) {
+                    if (full && !isCurrent && !stealable) {
                         row.title = 'Pending orders already hold this release. Stock in Releases is not zero.';
                     } else {
-                        row.addEventListener('click', () => {
+                        row.addEventListener('click', async () => {
                             if (!relSel) return;
                             if (typeof window.toggleReleaseMode === 'function') window.toggleReleaseMode('list');
-                            // Select the exact option clicked (same release # can appear with other size/city)
-                            let picked = false;
-                            for (let i = 0; i < relSel.options.length; i++) {
-                                if (relSel.options[i].dataset && relSel.options[i].dataset.key === thisKey) {
-                                    relSel.selectedIndex = i;
-                                    picked = true;
-                                    break;
+                            const qty = formRequestedQty();
+                            const editingId = editingTripIdForRelease();
+                            if (stealable && !isCurrent) {
+                                const info = window.getLastReleaseStealInfo(item.relNo, item.totalStock, editingId, qty);
+                                closeReleasePicker();
+                                if (info.kind === 'qty_too_high') {
+                                    showAppNotice(
+                                        'La orden más vieja solo reserva ' + (info.holdQty || 1) + ' en ' + item.relNo + '. Con QTY ' + qty + ' no se puede usar.',
+                                        'warning'
+                                    );
+                                    return;
                                 }
+                                if (info.kind !== 'steal') {
+                                    showAppNotice('Ese release no se puede tomar ahora.', 'warning');
+                                    return;
+                                }
+                                const orderLabel = String(info.holder[5] || info.holder[0] || '').trim() || 'pending';
+                                const ok = await showAppConfirm({
+                                    title: 'Release reservado',
+                                    text: 'El release ' + item.relNo + ' está en la orden más vieja ' + orderLabel + '. Al guardar esta orden se vaciará ahí y pasará acá.'
+                                });
+                                if (!ok) return;
+                                window._pendingReleaseSteal = {
+                                    relNo: item.relNo,
+                                    fromTripId: info.holder[0],
+                                    fromOrderNo: info.holder[5] || ''
+                                };
+                            } else {
+                                const keepSteal = window._pendingReleaseSteal
+                                    && String(window._pendingReleaseSteal.relNo || '').trim().toUpperCase() === relUp;
+                                if (!keepSteal) clearPendingReleaseSteal();
                             }
-                            if (!picked) relSel.value = item.relNo;
-                            const relMan = document.getElementById('in-release');
-                            if (relMan) relMan.value = item.relNo;
-                            relSel.dispatchEvent(new Event('change', { bubbles: true }));
-                            window.syncReleasePickFace();
+                            window.applyPickedReleaseOption(relSel, thisKey, item.relNo);
                             closeReleasePicker();
                         });
                     }
@@ -2762,6 +3042,17 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const inSizeSelect = document.getElementById('in-size-sel');
             const relType = document.getElementById('in-rel-type');
             const relCond = document.getElementById('in-rel-condition');
+
+            const inQtyEl = document.getElementById('in-qty');
+            if (inQtyEl && inQtyEl.dataset.releaseStealBound !== 'true') {
+                inQtyEl.dataset.releaseStealBound = 'true';
+                inQtyEl.addEventListener('input', () => {
+                    if (typeof window.recheckPendingReleaseStealQty === 'function') window.recheckPendingReleaseStealQty();
+                });
+                inQtyEl.addEventListener('change', () => {
+                    if (typeof window.recheckPendingReleaseStealQty === 'function') window.recheckPendingReleaseStealQty();
+                });
+            }
 
             // PERF FIX: Guard against duplicate listener registration.
             // setupReleaseValidation() is called both at init AND inside loadTableData().
