@@ -7,8 +7,8 @@
  *    Yard / Storage never do either (the container was already counted when it went in).
  *  - Stock is counted per DISTINCT real container number (ISO): the same container in
  *    several orders is counted once. An order may list several numbers in N. Cont.
- *  - Lot / no numbers: if N. Cont has no ISO numbers (empty, "LOT", "LOT OF 74"),
- *    stock is deducted by QTY instead.
+ *  - Lot: if N. Cont has no ISO numbers but says LOT / LOTE, stock is deducted by QTY.
+ *  - Empty N. Cont does not move stock.
  *  - Saving / deleting an order applies only the CHANGE in that count to releases.total_stock
  *    (see snapshot / apply), so manual stock corrections and old data are never overwritten.
  */
@@ -66,14 +66,21 @@
         return (numbers || []).filter(isIsoContainerNo);
     }
 
-    function isLotPick(f) {
-        return !validContainerNumbers(f && f.numbers).length;
+    function hasLotMarker(raw) {
+        return /\bLOTES?\b|\bLOTS?\b/i.test(String(raw || ''));
     }
 
-    // Units this order takes out of the release: real ISO numbers, or QTY synthetic slots for a lot.
+    function isLotPick(f) {
+        if (validContainerNumbers(f && f.numbers).length) return false;
+        return hasLotMarker(f && f.ncont);
+    }
+
+    // Units this order takes out of the release: real ISO numbers, or QTY slots for a marked lot.
+    // Empty N. Cont → nothing.
     function pickUnits(f) {
         const valid = validContainerNumbers(f.numbers);
         if (valid.length) return valid;
+        if (!isLotPick(f)) return [];
         const q = Math.max(0, parseInt(f.qty, 10) || 0);
         const id = f.id || 'form';
         const units = [];
@@ -99,6 +106,7 @@
             storage: !!o.storage,
             rent: !!o.rent,
             followOn: !!meta.parentId,
+            ncont: String(o.containers == null ? '' : o.containers).trim(),
             numbers,
             qty: parseInt(o.qty, 10) || 1
         };
@@ -261,6 +269,7 @@
         if (previous && sig(previous) === sig(f)) return null; // nothing stock-related changed
         const valid = validContainerNumbers(f.numbers);
         if (!valid.length) {
+            if (!isLotPick(f)) return null;
             if ((parseInt(f.qty, 10) || 0) < 1) {
                 return { block: 'En un lote, QTY debe ser la cantidad que sale del release.' };
             }
@@ -308,11 +317,16 @@
         let color;
         if (consumesRelease(f)) {
             const valid = validContainerNumbers(f.numbers);
-            const what = valid.length
-                ? `${valid.length} contenedor(es): ${valid.join(', ')}`
-                : `${Math.max(1, f.qty || 1)} contenedor(es) por QTY (lote)`;
-            text = `${isFinished(f) ? 'Esta orden SACA' : 'Al completar la orden SACA'} ${what} del release ${f.release}.`;
-            color = { fg: '#991b1b', bg: '#fef2f2', border: '#fecaca' };
+            if (valid.length) {
+                text = `${isFinished(f) ? 'Esta orden SACA' : 'Al completar la orden SACA'} ${valid.length} contenedor(es): ${valid.join(', ')} del release ${f.release}.`;
+                color = { fg: '#991b1b', bg: '#fef2f2', border: '#fecaca' };
+            } else if (isLotPick(f)) {
+                text = `${isFinished(f) ? 'Esta orden SACA' : 'Al completar la orden SACA'} ${Math.max(1, f.qty || 1)} contenedor(es) por QTY (lote) del release ${f.release}.`;
+                color = { fg: '#991b1b', bg: '#fef2f2', border: '#fecaca' };
+            } else {
+                text = 'NO descuenta del release: escribe el N. Cont o LOT / LOTE (el QTY solo cuenta en un lote).';
+                color = { fg: '#475569', bg: '#f1f5f9', border: '#e2e8f0' };
+            }
         } else {
             text = 'NO descuenta del release (solo Transport / Yard Services). Venta, Storage o Renta sí descuentan.';
             color = { fg: '#475569', bg: '#f1f5f9', border: '#e2e8f0' };

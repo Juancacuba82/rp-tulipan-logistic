@@ -54,9 +54,13 @@
                     }
                 } else {
                     const valid = RS.validContainerNumbers(f.numbers);
-                    if (f.qty !== valid.length) entry.issues.push({ f, why: `QTY ${f.qty} y ${valid.length} contenedor(es)` });
-                    const doubtful = valid.filter((no) => RS.containerProblem(no) === 'check');
-                    if (doubtful.length) entry.issues.push({ f, why: `Número dudoso: ${doubtful.join(', ')}` });
+                    if (!valid.length) {
+                        /* empty / not a lot: does not move stock */
+                    } else {
+                        if (f.qty !== valid.length) entry.issues.push({ f, why: `QTY ${f.qty} y ${valid.length} contenedor(es)` });
+                        const doubtful = valid.filter((no) => RS.containerProblem(no) === 'check');
+                        if (doubtful.length) entry.issues.push({ f, why: `Número dudoso: ${doubtful.join(', ')}` });
+                    }
                 }
             } else if (RS.isFinished(f) && deductedBefore(t)) {
                 entry.dropped.push(f);
