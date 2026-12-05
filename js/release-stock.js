@@ -5,8 +5,10 @@
  *    from that Release has Sales, Storage or Rent.
  *  - Transport and Yard Services never move stock. Orders whose container comes out of the
  *    Yard / Storage never do either (the container was already counted when it went in).
- *  - Stock is counted per DISTINCT container number: the same container in several orders
- *    is counted once. An order may list several numbers in N. Cont.
+ *  - Stock is counted per DISTINCT real container number (ISO): the same container in
+ *    several orders is counted once. An order may list several numbers in N. Cont.
+ *  - Lot / no numbers: if N. Cont has no ISO numbers (empty, "LOT", "LOT OF 74"),
+ *    stock is deducted by QTY instead.
  *  - Saving / deleting an order applies only the CHANGE in that count to releases.total_stock
  *    (see snapshot / apply), so manual stock corrections and old data are never overwritten.
  */
@@ -54,6 +56,29 @@
     function containerProblem(no) {
         if (!/^[A-Z]{4}\d{7}$/.test(no)) return 'format';
         return checkDigitOk(no) ? '' : 'check';
+    }
+
+    function isIsoContainerNo(no) {
+        return /^[A-Z]{4}\d{7}$/.test(no);
+    }
+
+    function validContainerNumbers(numbers) {
+        return (numbers || []).filter(isIsoContainerNo);
+    }
+
+    function isLotPick(f) {
+        return !validContainerNumbers(f && f.numbers).length;
+    }
+
+    // Units this order takes out of the release: real ISO numbers, or QTY synthetic slots for a lot.
+    function pickUnits(f) {
+        const valid = validContainerNumbers(f.numbers);
+        if (valid.length) return valid;
+        const q = Math.max(0, parseInt(f.qty, 10) || 0);
+        const id = f.id || 'form';
+        const units = [];
+        for (let i = 0; i < q; i++) units.push(`__LOT__:${id}:${i}`);
+        return units;
     }
 
     // ---------- Order facts (one shape for calendar rows, DB rows and the open form) ----------
@@ -160,7 +185,7 @@
             if (!row) return;
             if (!byRow.has(row.id)) byRow.set(row.id, new Map());
             const held = byRow.get(row.id);
-            f.numbers.forEach((no) => {
+            pickUnits(f).forEach((no) => {
                 if (!held.has(no)) held.set(no, new Set());
                 held.get(no).add(f.id);
             });
@@ -225,22 +250,26 @@
         const heldByOthers = (no) => { const ids = held.get(no); return !!ids && [...ids].some((id) => id !== f.id); };
         let projected = 0;
         held.forEach((ids, no) => { if (heldByOthers(no)) projected++; });
-        f.numbers.forEach((no) => { if (!heldByOthers(no)) projected++; });
+        pickUnits(f).forEach((no) => { if (!heldByOthers(no)) projected++; });
         return projected - held.size > row.stock ? 'Stock insuficiente en el Release seleccionado.' : '';
     }
 
     // What stops (block) or needs confirmation (confirm) before this order can be finished.
     function orderIssue(f, previous) {
         if (!countsAsPicked(f)) return null;
-        const sig = (x) => (countsAsPicked(x) ? `${x.release}|${x.size}|${x.qty}|${[...x.numbers].sort().join(',')}` : '');
+        const sig = (x) => (countsAsPicked(x) ? `${x.release}|${x.size}|${x.qty}|${[...validContainerNumbers(x.numbers)].sort().join(',')}` : '');
         if (previous && sig(previous) === sig(f)) return null; // nothing stock-related changed
-        if (!f.numbers.length) {
-            return { block: 'Escribe el N. Cont: esta orden saca el contenedor del release y el stock se cuenta por número de contenedor.' };
+        const valid = validContainerNumbers(f.numbers);
+        if (!valid.length) {
+            if ((parseInt(f.qty, 10) || 0) < 1) {
+                return { block: 'En un lote, QTY debe ser la cantidad que sale del release.' };
+            }
+            return null;
         }
-        if (f.qty !== f.numbers.length) {
-            return { block: `QTY es ${f.qty} pero N. Cont tiene ${f.numbers.length} número(s). Deben coincidir.` };
+        if (f.qty !== valid.length) {
+            return { block: `QTY es ${f.qty} pero N. Cont tiene ${valid.length} contenedor(es). Deben coincidir.` };
         }
-        const bad = f.numbers.filter(containerProblem);
+        const bad = valid.filter((no) => containerProblem(no) === 'check');
         if (bad.length) {
             return { confirm: `Revisa el N. Cont: ${bad.join(', ')} no parece un número de contenedor válido. Un error de tipeo descuenta el release dos veces. ¿Guardar así?` };
         }
@@ -260,7 +289,7 @@
         const picked = new Set();
         holds.forEach((row) => {
             const f = row && factsFromRow(row);
-            if (f && f.release === rel && countsAsPicked(f)) f.numbers.forEach((no) => picked.add(no));
+            if (f && f.release === rel && countsAsPicked(f)) pickUnits(f).forEach((no) => picked.add(no));
         });
         return Math.max(0, (parseInt(initialQty, 10) || 0) - picked.size);
     };
@@ -278,7 +307,10 @@
         let text;
         let color;
         if (consumesRelease(f)) {
-            const what = f.numbers.length ? `${f.numbers.length} contenedor(es): ${f.numbers.join(', ')}` : 'el contenedor (escribe el N. Cont)';
+            const valid = validContainerNumbers(f.numbers);
+            const what = valid.length
+                ? `${valid.length} contenedor(es): ${valid.join(', ')}`
+                : `${Math.max(1, f.qty || 1)} contenedor(es) por QTY (lote)`;
             text = `${isFinished(f) ? 'Esta orden SACA' : 'Al completar la orden SACA'} ${what} del release ${f.release}.`;
             color = { fg: '#991b1b', bg: '#fef2f2', border: '#fecaca' };
         } else {
@@ -294,7 +326,7 @@
     // Typing several numbers in N. Cont sets QTY to match.
     function syncQtyWithNumbers() {
         const qtyEl = document.getElementById('in-qty');
-        const n = parseContainerNumbers(document.getElementById('in-ncont')?.value).length;
+        const n = validContainerNumbers(parseContainerNumbers(document.getElementById('in-ncont')?.value)).length;
         if (!qtyEl || n < 2 || parseInt(qtyEl.value, 10) === n) return;
         qtyEl.value = n;
         qtyEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -313,7 +345,7 @@
     document.addEventListener('change', onFormEvent);
 
     window.ReleaseStock = {
-        parseContainerNumbers, containerProblem,
+        parseContainerNumbers, containerProblem, validContainerNumbers, isLotPick, pickUnits,
         factsFromRow, factsFromDb, factsFromForm,
         consumesRelease, isFinished, countsAsPicked,
         releaseRows, pickRow, countContainers, TRIP_COLUMNS,

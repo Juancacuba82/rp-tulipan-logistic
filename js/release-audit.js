@@ -2,7 +2,7 @@
  * Release stock audit (admin only).
  *
  * Compares every release's saved stock with what its finished orders say
- * (initial quantity - distinct container numbers, see release-stock.js) and lets the admin
+ * (initial quantity - distinct ISO numbers, or QTY for lot orders; see release-stock.js) and lets the admin
  * correct a release after reviewing it. Opening the audit changes nothing.
  */
 (function () {
@@ -44,14 +44,20 @@
             if (!row) return;
             const entry = byId.get(row.id);
             if (RS.countsAsPicked(f)) {
-                f.numbers.forEach((no) => {
+                RS.pickUnits(f).forEach((no) => {
                     if (!entry.counted.has(no)) entry.counted.set(no, []);
                     entry.counted.get(no).push(f);
                 });
-                if (!f.numbers.length) entry.issues.push({ f, blocking: true, why: 'Sin N. Cont' });
-                else if (f.qty !== f.numbers.length) entry.issues.push({ f, why: `QTY ${f.qty} y ${f.numbers.length} número(s)` });
-                const doubtful = f.numbers.filter(RS.containerProblem);
-                if (doubtful.length) entry.issues.push({ f, why: `Número dudoso: ${doubtful.join(', ')}` });
+                if (RS.isLotPick(f)) {
+                    if ((parseInt(f.qty, 10) || 0) < 1) {
+                        entry.issues.push({ f, blocking: true, why: 'Lote sin QTY' });
+                    }
+                } else {
+                    const valid = RS.validContainerNumbers(f.numbers);
+                    if (f.qty !== valid.length) entry.issues.push({ f, why: `QTY ${f.qty} y ${valid.length} contenedor(es)` });
+                    const doubtful = valid.filter((no) => RS.containerProblem(no) === 'check');
+                    if (doubtful.length) entry.issues.push({ f, why: `Número dudoso: ${doubtful.join(', ')}` });
+                }
             } else if (RS.isFinished(f) && deductedBefore(t)) {
                 entry.dropped.push(f);
             }
@@ -68,8 +74,20 @@
     }
 
     function detailHtml(e) {
-        const containers = [...e.counted.entries()].map(([no, list]) =>
-            `<tr><td style="font-weight:800;">${esc(no)}</td><td>${list.map(orderLabel).join('<br>')}</td><td>${esc(services(list[0]))}</td></tr>`).join('');
+        const lotOrders = new Map();
+        const containerRows = [];
+        e.counted.forEach((list, no) => {
+            if (String(no).startsWith('__LOT__')) {
+                const f = list[0];
+                if (f && !lotOrders.has(f.id)) lotOrders.set(f.id, f);
+                return;
+            }
+            containerRows.push(`<tr><td style="font-weight:800;">${esc(no)}</td><td>${list.map(orderLabel).join('<br>')}</td><td>${esc(services(list[0]))}</td></tr>`);
+        });
+        lotOrders.forEach((f) => {
+            containerRows.push(`<tr><td style="font-weight:800;">LOTE × ${esc(f.qty)}</td><td>${orderLabel(f)}</td><td>${esc(services(f))}</td></tr>`);
+        });
+        const containers = containerRows.join('');
         const dropped = e.dropped.map((f) =>
             `<li>${orderLabel(f)} — ${esc(f.numbers.join(', ') || 'sin N. Cont')} (${f.qty}) <span style="color:#64748b;">no cuenta: no tiene Venta, Storage ni Renta</span></li>`).join('');
         const issues = e.issues.map((i) => `<li>${orderLabel(i.f)} — ${esc(i.why)}</li>`).join('');
