@@ -41,11 +41,11 @@
         return (sum % 11) % 10 === Number(no[10]);
     }
 
-    // Several numbers: comma or semicolon. Spaces inside one number stay one container
-    // ("MEDU 863747-2" -> one). Unique, upper case, no spaces/hyphens.
+    // Several numbers: comma, semicolon or slash. Spaces inside one number stay one
+    // container ("MEDU 863747-2" -> one). Unique, upper case, no spaces/hyphens.
     function parseContainerNumbers(raw) {
         const out = [];
-        String(raw == null ? '' : raw).split(/[,;]+/).forEach((token) => {
+        String(raw == null ? '' : raw).split(/[,;\/]+/).forEach((token) => {
             const no = token.replace(/[\s\-]/g, '').toUpperCase();
             if (no && !out.includes(no)) out.push(no);
         });
