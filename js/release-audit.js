@@ -2,7 +2,7 @@
  * Release stock audit (admin only).
  *
  * Compares every release's saved stock with what its finished orders say
- * (initial quantity - distinct ISO numbers, or QTY for lot orders; see release-stock.js) and lets the admin
+ * (initial quantity - distinct N. Cont values, or QTY for lot orders; see release-stock.js) and lets the admin
  * correct a release after reviewing it. Opening the audit changes nothing.
  */
 (function () {
@@ -53,13 +53,9 @@
                         entry.issues.push({ f, blocking: true, why: 'Lote sin QTY' });
                     }
                 } else {
-                    const valid = RS.validContainerNumbers(f.numbers);
-                    if (!valid.length) {
-                        /* empty / not a lot: does not move stock */
-                    } else {
-                        if (f.qty !== valid.length) entry.issues.push({ f, why: `QTY ${f.qty} y ${valid.length} contenedor(es)` });
-                        const doubtful = valid.filter((no) => RS.containerProblem(no) === 'check');
-                        if (doubtful.length) entry.issues.push({ f, why: `Número dudoso: ${doubtful.join(', ')}` });
+                    const listed = RS.validContainerNumbers(f.numbers);
+                    if (listed.length && f.qty !== listed.length) {
+                        entry.issues.push({ f, why: `QTY ${f.qty} y ${listed.length} contenedor(es)` });
                     }
                 }
             } else if (RS.isFinished(f) && deductedBefore(t)) {
