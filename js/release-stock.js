@@ -41,11 +41,12 @@
         return (sum % 11) % 10 === Number(no[10]);
     }
 
-    // "ABCD1234567, EFGH7654321" -> ['ABCD1234567', 'EFGH7654321'] (unique, upper case)
+    // Several numbers: comma or semicolon. Spaces inside one number stay one container
+    // ("MEDU 863747-2" -> one). Unique, upper case, no spaces/hyphens.
     function parseContainerNumbers(raw) {
         const out = [];
-        String(raw == null ? '' : raw).split(/[,;/\s]+/).forEach((token) => {
-            const no = token.replace(/-/g, '').toUpperCase();
+        String(raw == null ? '' : raw).split(/[,;]+/).forEach((token) => {
+            const no = token.replace(/[\s\-]/g, '').toUpperCase();
             if (no && !out.includes(no)) out.push(no);
         });
         return out;
