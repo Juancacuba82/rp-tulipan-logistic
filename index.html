@@ -467,6 +467,29 @@
             box-sizing: border-box !important;
         }
 
+        #in-yard-stock-q.in-yard-stock-q {
+            width: 100%;
+            box-sizing: border-box;
+            margin-bottom: 6px;
+            padding: 7px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background: #fff;
+            color: #0f172a;
+            font-size: 0.78rem;
+            font-weight: 800;
+        }
+        #in-yard-stock-q.in-yard-stock-q:focus {
+            outline: none;
+            border-color: #2563eb;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+        }
+        .in-yard-stock-hint {
+            margin-top: 4px;
+            font-size: 0.65rem;
+            font-weight: 800;
+            color: #64748b;
+        }
         #in-release-sel.release-sel-native {
             position: absolute !important;
             width: 1px !important;
@@ -2090,12 +2113,15 @@
                         <!-- NEW: YARD STOCK SELECTION (Hidden by default) -->
                         <div class="form-group" id="yard-group-container" style="display: none;">
                             <label class="sidebar-label-btn">Select from Yard</label>
+                            <input type="text" id="in-yard-stock-q" class="in-yard-stock-q"
+                                placeholder="Paste or type container #" autocomplete="off" spellcheck="false">
                             <div class="hybrid-input-wrapper">
                                 <select id="in-yard-stock-sel"
                                     onchange="if(window.autoPopulateFromYard) window.autoPopulateFromYard(this)">
                                     <option value="" disabled selected>Select from Yard...</option>
                                 </select>
                             </div>
+                            <div id="in-yard-stock-hint" class="in-yard-stock-hint"></div>
                             <input type="hidden" id="in-yard-item-id">
                         </div>
                         <div class="trip-release-card" role="group" aria-label="Release type and condition">

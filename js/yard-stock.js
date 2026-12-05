@@ -2067,38 +2067,103 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
     }
 
     // --- CALENDAR INTEGRATION ---
+    let lastYardSelectorType = 'YARD';
+
+    function normalizeYardSearch(s) {
+        return (s || '').toString().toUpperCase().replace(/[\s\-_]/g, '');
+    }
+
+    function applyYardSelectorFilter() {
+        const sel = document.getElementById('in-yard-stock-sel');
+        if (!sel) return;
+        const qRaw = (document.getElementById('in-yard-stock-q')?.value || '').trim();
+        const q = normalizeYardSearch(qRaw);
+        const hint = document.getElementById('in-yard-stock-hint');
+        let visible = 0;
+        let lastVisible = null;
+        Array.from(sel.options).forEach((opt, idx) => {
+            if (idx === 0) {
+                opt.hidden = false;
+                opt.disabled = true;
+                opt.style.display = '';
+                return;
+            }
+            const cont = normalizeYardSearch(opt.dataset.cont || opt.textContent);
+            const show = !q || cont.includes(q);
+            opt.hidden = !show;
+            opt.disabled = !show;
+            opt.style.display = show ? '' : 'none';
+            if (show) {
+                visible++;
+                lastVisible = opt;
+            }
+        });
+        const placeholder = lastYardSelectorType === 'STORAGE'
+            ? 'Select Container in Storage...'
+            : 'Select Container in Yard...';
+        if (sel.options[0]) {
+            sel.options[0].textContent = visible
+                ? placeholder
+                : (qRaw ? 'No match' : placeholder);
+        }
+        if (hint) {
+            hint.textContent = qRaw
+                ? (visible ? `${visible} match${visible === 1 ? '' : 'es'}` : 'No match')
+                : '';
+        }
+        if (q.length >= 6 && visible === 1 && lastVisible && !sel.value) {
+            sel.value = lastVisible.value;
+            if (typeof window.autoPopulateFromYard === 'function') window.autoPopulateFromYard(sel);
+        }
+    }
+
+    function bindYardSelectorFilter() {
+        const q = document.getElementById('in-yard-stock-q');
+        if (q && q.dataset.bound !== 'true') {
+            q.dataset.bound = 'true';
+            q.addEventListener('input', applyYardSelectorFilter);
+            q.addEventListener('paste', () => setTimeout(applyYardSelectorFilter, 0));
+        }
+    }
+
     function updateYardSelectors(filterType = 'YARD') {
         const sel = document.getElementById('in-yard-stock-sel');
         if (!sel) return;
+        lastYardSelectorType = filterType === 'STORAGE' ? 'STORAGE' : 'YARD';
+        bindYardSelectorFilter();
 
         const lbl = document.querySelector('#yard-group-container label');
         if (lbl) {
-            lbl.textContent = filterType === 'STORAGE' ? 'Select Storage' : 'Select RPTulipan';
+            lbl.textContent = lastYardSelectorType === 'STORAGE' ? 'Select Storage' : 'Select RPTulipan';
         }
 
         const currentVal = sel.value;
-        sel.innerHTML = filterType === 'STORAGE'
+        sel.innerHTML = lastYardSelectorType === 'STORAGE'
             ? '<option value="" disabled selected>Select Container in Storage...</option>'
             : '<option value="" disabled selected>Select Container in Yard...</option>';
 
         currentYardStock.filter(i => {
             const isStorage = (i.notes || '').includes('[Storage Yard]');
-            const matchYard = filterType === 'STORAGE' ? isStorage : !isStorage;
+            const matchYard = lastYardSelectorType === 'STORAGE' ? isStorage : !isStorage;
             return i.status === 'AVAILABLE' && matchYard;
         }).forEach(item => {
             const opt = document.createElement('option');
             opt.value = item.id;
-            opt.textContent = `${item.container_no} - ${item.size} (${item.condition})`;
-            opt.dataset.size = item.size;
-            opt.dataset.type = item.type;
-            opt.dataset.cond = item.condition;
+            const cont = (item.container_no || '').toString().trim();
+            opt.textContent = `${cont}  ·  ${item.size || ''}  ${item.condition || ''}`.replace(/\s+/g, ' ').trim();
+            opt.dataset.cont = cont;
+            opt.dataset.size = item.size || '';
+            opt.dataset.type = item.type || '';
+            opt.dataset.cond = item.condition || '';
             opt.dataset.originRelease = item.origin_release || '';
             sel.appendChild(opt);
         });
 
         if (currentVal) sel.value = currentVal;
+        applyYardSelectorFilter();
     }
     window.updateYardSelectors = updateYardSelectors;
+    window.applyYardSelectorFilter = applyYardSelectorFilter;
 
     window.isYardItemInStorage = function (itemId) {
         const item = currentYardStock.find(i => i.id === itemId);
@@ -2179,8 +2244,7 @@ console.log('CRITICAL: Yard Stock JS v127 is active');
         const inYardId = document.getElementById('in-yard-item-id');
         if (inYardId) inYardId.value = opt.value;
 
-        // Use the container number from the selection text (first part)
-        const contNo = opt.textContent.split(' - ')[0];
+        const contNo = (opt.dataset.cont || opt.textContent.split(' · ')[0] || opt.textContent.split(' - ')[0] || '').trim();
         if (inNCont) inNCont.value = contNo;
 
         // --- FIX: Carry the original Release number from Yard so Form Inventor

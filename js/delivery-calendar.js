@@ -2206,6 +2206,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             if (document.getElementById('in-yard-item-id')) {
                 document.getElementById('in-yard-item-id').value = '';
             }
+            const yardQ = document.getElementById('in-yard-stock-q');
+            if (yardQ) yardQ.value = '';
+            if (typeof window.applyYardSelectorFilter === 'function') window.applyYardSelectorFilter();
             if (document.getElementById('in-to-yard-dest')) {
                 document.getElementById('in-to-yard-dest').value = 'RPTULIPAN';
                 document.getElementById('in-to-yard-dest').style.display = 'none';
