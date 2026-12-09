@@ -624,6 +624,55 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             return ka.some((k) => kb.includes(k));
         }
 
+        function crmNormName(raw) {
+            return String(raw || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+        }
+
+        function crmLevenshtein(a, b) {
+            const s = String(a || '');
+            const t = String(b || '');
+            const m = [];
+            for (let i = 0; i <= s.length; i++) {
+                m[i] = [i];
+                for (let j = 1; j <= t.length; j++) {
+                    m[i][j] = i === 0 ? j : Math.min(
+                        m[i - 1][j] + 1,
+                        m[i][j - 1] + 1,
+                        m[i - 1][j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1)
+                    );
+                }
+            }
+            return m[s.length][t.length];
+        }
+
+        /** Sean Walters vs SHAWN WALTERS in phone field. */
+        function crmNamesLoose(a, b) {
+            const na = crmNormName(a);
+            const nb = crmNormName(b);
+            if (!na || !nb) return false;
+            if (na === nb) return true;
+            if (na.includes(nb) || nb.includes(na)) return true;
+            const ta = na.split(' ');
+            const tb = nb.split(' ');
+            const lastA = ta[ta.length - 1];
+            const lastB = tb[tb.length - 1];
+            if (lastA.length < 4 || lastA !== lastB) return false;
+            const fa = ta[0];
+            const fb = tb[0];
+            if (fa === fb) return true;
+            if (fa.startsWith(fb) || fb.startsWith(fa)) return true;
+            return crmLevenshtein(fa, fb) <= 2;
+        }
+
+        function crmOrderNameCandidates() {
+            const custSel = document.getElementById('in-customer-sel');
+            const custMan = document.getElementById('in-customer');
+            const customer = ((custMan && custMan.style.display !== 'none') ? custMan.value : (custSel ? custSel.value : '') || '');
+            const phoneField = document.getElementById('in-phone')?.value || '';
+            const fromPhone = phoneField.replace(/[\d+().\-]/g, ' ').replace(/\s+/g, ' ').trim();
+            return [customer, fromPhone].filter((s) => s && s !== '---');
+        }
+
         function crmOrderPhoneHaystack() {
             const custSel = document.getElementById('in-customer-sel');
             const custMan = document.getElementById('in-customer');
@@ -656,13 +705,14 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     if (hit) return hit;
                 }
                 const n = name.toLowerCase();
+                const nameCands = crmOrderNameCandidates();
+                const nameHit = rows.find((r) => nameCands.some((c) => crmNamesLoose(r.customer_name, c)));
+                if (nameHit) return nameHit;
                 if (n && n !== '---') {
-                    return rows.find((r) => String(r.customer_name || '').trim().toLowerCase() === n)
-                        || rows.find((r) => {
-                            const c = String(r.customer_name || '').trim().toLowerCase();
-                            return c && (c.includes(n) || n.includes(c));
-                        })
-                        || null;
+                    return rows.find((r) => {
+                        const c = String(r.customer_name || '').trim().toLowerCase();
+                        return c && (c.includes(n) || n.includes(c));
+                    }) || null;
                 }
             } catch (err) {
                 console.warn('CRM sale close lookup:', err);
