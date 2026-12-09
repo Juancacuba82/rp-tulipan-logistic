@@ -11,6 +11,25 @@
             return { amount };
         };
 
+        window.getCalendarFormOrderTotal = function () {
+            const n = (id) => parseFloat(String(document.getElementById(id)?.value || '0').replace(/[$,]/g, '')) || 0;
+            const qty = Math.max(1, parseInt(document.getElementById('in-qty')?.value, 10) || 1);
+            if (typeof window.calculateTransExtrasTotal === 'function') window.calculateTransExtrasTotal();
+            const subtotal = ((n('in-rate') + n('in-trans-extras-rate') + n('in-sales') + n('in-yardrate')) * qty) + n('in-rent-price');
+            const showTax = !!document.getElementById('in-showtax')?.checked;
+            const pct = n('in-taxpercent') || 7;
+            const total = showTax ? subtotal + (subtotal * pct / 100) : subtotal;
+            return Math.round(total * 100) / 100;
+        };
+
+        window.fillCollectAtStopFromOrderTotal = function () {
+            const el = document.getElementById('in-amount');
+            if (!el) return;
+            const total = window.getCalendarFormOrderTotal();
+            el.value = total > 0 ? total.toFixed(2) : '';
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+
         window.parseTransExtras = function (raw) {
             if (!raw || raw === '---' || raw === 'NO' || raw === 'YES') return [];
             if (Array.isArray(raw)) {

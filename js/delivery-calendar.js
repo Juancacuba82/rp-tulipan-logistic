@@ -5066,16 +5066,34 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
         }
 
         async function resetReportFilters() {
-            // Reset input fields
             const drv = document.getElementById('filter-search');
             const from = document.getElementById('filter-from');
             const to = document.getElementById('filter-to');
-            
-            if (drv) drv.value = '';
-            if (from) from.value = '';
-            if (to) to.value = '';
+            const driverUi = window.isPlainDriverView && window.isPlainDriverView();
 
-            // Reset pending only flag
+            if (driverUi) {
+                const name = window.currentDriverNameRef || '';
+                if (drv && name) {
+                    let matched = false;
+                    for (let i = 0; i < drv.options.length; i++) {
+                        if ((drv.options[i].text || '').toUpperCase() === name.toUpperCase()
+                            || (drv.options[i].value || '').toUpperCase() === name.toUpperCase()) {
+                            drv.selectedIndex = i;
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (!matched) drv.value = name;
+                }
+                const range = window.getDriverAutoWeekRange ? window.getDriverAutoWeekRange(name) : null;
+                if (from) from.value = range ? range.from : '';
+                if (to) to.value = range ? range.to : '';
+            } else {
+                if (drv) drv.value = '';
+                if (from) from.value = '';
+                if (to) to.value = '';
+            }
+
             if (typeof reportShowUnpaidOnly !== 'undefined') {
                 reportShowUnpaidOnly = false;
                 const btn = document.getElementById('btn-pending-only');
@@ -5085,12 +5103,11 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 }
             }
 
-            // Sync UI display
             if (window.syncDriverNames) window.syncDriverNames();
-
-            // Refresh data views
+            if (window.fetchTripsForDriverReport) await window.fetchTripsForDriverReport();
             if (window.renderDriverLog) window.renderDriverLog();
             if (window.fetchHistory) window.fetchHistory();
+            if (driverUi && window.updateDriverWeekSummary) window.updateDriverWeekSummary();
         }
 
         async function markTripAsPaid(tripId) {

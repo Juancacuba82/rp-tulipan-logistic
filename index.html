@@ -2539,7 +2539,13 @@
                         <!-- Collect at Stop: informational only (office + driver). Not billed, not caja/profit. -->
                         <div class="form-group" id="collect-at-stop-group">
                             <label class="sidebar-label-btn" style="background-color: #d97706 !important; border-color: #d97706 !important;" title="Amount to collect or wait for at the stop. Not billed.">Collect at Stop</label>
-                            <input type="number" id="in-amount" placeholder="0.00" step="0.01" title="How much to collect or wait for at the stop">
+                            <div style="flex:1; display:flex; gap:6px; align-items:center; min-width:0;">
+                                <input type="number" id="in-amount" placeholder="0.00" step="0.01" title="How much to collect or wait for at the stop" style="flex:1; min-width:0;">
+                                <button type="button" id="btn-collect-use-total"
+                                    title="Put order total here (trans + extras + sales + yard/rent, and tax if shown). You can still edit it. Leave 0 if nothing is collected at delivery."
+                                    onclick="window.fillCollectAtStopFromOrderTotal && window.fillCollectAtStopFromOrderTotal()"
+                                    style="flex:0 0 auto; height:32px; padding:0 10px; border:none; border-radius:6px; background:#d97706; color:#fff; font-weight:800; font-size:0.68rem; letter-spacing:0.04em; cursor:pointer; white-space:nowrap;">TOTAL</button>
+                            </div>
                             <input type="checkbox" id="in-amountpaid" style="display:none;">
                             <select id="in-amount-pay-method" style="display:none;">
                                 <option value="bank">BANK</option>

@@ -1108,17 +1108,11 @@
 
         window.applyDriverSettlementChrome = function () {
             const driverUi = window.isPlainDriverView && window.isPlainDriverView();
-            const fromGroup = document.getElementById('filter-from')?.closest('.attendance-input-group');
-            const toGroup = document.getElementById('filter-to')?.closest('.attendance-input-group');
-            const clearBtn = document.querySelector('#reports-view .btn-reset-modern');
             const calc = document.querySelector('.weekly-calculator-container');
             const summary = document.getElementById('driver-week-summary');
             const selectAllWrap = document.querySelector('#reports-view button[onclick*="toggleSelectAllDrivers"]')?.parentElement;
             const historyWrap = document.getElementById('settlement-history-wrap');
             const archiveWrap = document.getElementById('btn-archive-settlement')?.parentElement;
-            if (fromGroup) fromGroup.style.display = driverUi ? 'none' : '';
-            if (toGroup) toGroup.style.display = driverUi ? 'none' : '';
-            if (clearBtn) clearBtn.style.display = driverUi ? 'none' : '';
             if (calc) calc.style.display = driverUi ? 'none' : '';
             if (summary) summary.style.display = driverUi ? 'block' : 'none';
             if (selectAllWrap) selectAllWrap.style.display = driverUi ? 'none' : '';
@@ -1205,11 +1199,14 @@
                 if (!matched) sel.value = name;
             }
             if (window.syncDriverNames) window.syncDriverNames();
-            const range = window.getDriverAutoWeekRange(name);
             const fromEl = document.getElementById('filter-from');
             const toEl = document.getElementById('filter-to');
-            if (fromEl) fromEl.value = range.from;
-            if (toEl) toEl.value = range.to;
+            const hasCustomRange = !!(fromEl?.value && toEl?.value);
+            if (!hasCustomRange) {
+                const range = window.getDriverAutoWeekRange(name);
+                if (fromEl) fromEl.value = range.from;
+                if (toEl) toEl.value = range.to;
+            }
             if (window.fetchTripsForDriverReport) await window.fetchTripsForDriverReport();
             if (window.renderDriverLog) window.renderDriverLog();
             if (window.updateDriverWeekSummary) window.updateDriverWeekSummary();
