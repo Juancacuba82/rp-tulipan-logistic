@@ -941,7 +941,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     priorByService = commissionsByService(await findOrderCommissionExpenses(editingTripDbId));
                 }
 
-                const crmClose = await findPendingCrmSaleClose();
+                const statusNow = (document.getElementById('in-status-toggle')?.value || 'PENDING_PAYMENT').toUpperCase();
+                const completingNow = (statusNow === 'COMPLETE' || statusNow === 'PAID');
+                const crmClose = completingNow ? await findPendingCrmSaleClose() : null;
                 window._pendingCrmSaleClose = crmClose || null;
                 if (crmClose) {
                     priorByService.sales = {
