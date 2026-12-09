@@ -598,16 +598,48 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             return String(raw || '').replace(/\D/g, '');
         }
 
+        /** Last-10 US keys from fields like "813-928-3650 - SHAWN WALTERS". */
+        function crmNationalPhoneKeys(raw) {
+            const keys = new Set();
+            const text = String(raw || '');
+            const chunks = text.match(/\+?1?[\s.(-]*\d{3}[\s.)-]*\d{3}[\s.-]*\d{4}/g) || [];
+            for (const c of chunks) {
+                let d = c.replace(/\D/g, '');
+                if (d.length === 11 && d.startsWith('1')) d = d.slice(1);
+                if (d.length >= 10) keys.add(d.slice(-10));
+            }
+            const all = crmPhoneDigits(text);
+            if (all.length >= 10) {
+                let d = all;
+                if (d.length === 11 && d.startsWith('1')) d = d.slice(1);
+                keys.add(d.slice(-10));
+            }
+            if (all.length >= 11) keys.add(all.slice(-10));
+            return [...keys];
+        }
+
         function crmPhonesMatch(a, b) {
-            const x = crmPhoneDigits(a);
-            const y = crmPhoneDigits(b);
-            if (!x || !y || x.length < 8 || y.length < 8) return false;
-            return x === y || x.endsWith(y.slice(-10)) || y.endsWith(x.slice(-10));
+            const ka = crmNationalPhoneKeys(a);
+            const kb = crmNationalPhoneKeys(b);
+            return ka.some((k) => kb.includes(k));
+        }
+
+        function crmOrderPhoneHaystack() {
+            const custSel = document.getElementById('in-customer-sel');
+            const custMan = document.getElementById('in-customer');
+            const name = ((custMan && custMan.style.display !== 'none') ? custMan.value : (custSel ? custSel.value : '') || '');
+            return [
+                document.getElementById('in-phone')?.value || '',
+                name,
+                document.getElementById('in-note')?.value || '',
+                document.getElementById('in-email')?.value || '',
+            ].join(' | ');
         }
 
         async function findPendingCrmSaleClose() {
             if (typeof db === 'undefined') return null;
-            const phone = crmPhoneDigits(document.getElementById('in-phone')?.value);
+            const hay = crmOrderPhoneHaystack();
+            const keys = crmNationalPhoneKeys(hay);
             const custSel = document.getElementById('in-customer-sel');
             const custMan = document.getElementById('in-customer');
             const name = ((custMan && custMan.style.display !== 'none') ? custMan.value : (custSel ? custSel.value : '') || '').trim();
@@ -616,11 +648,11 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     .select('id,agent_name,amount,customer_name,phone_digits,closed_at')
                     .is('applied_at', null)
                     .order('closed_at', { ascending: false })
-                    .limit(80);
+                    .limit(300);
                 if (error) throw error;
                 const rows = data || [];
-                if (phone) {
-                    const hit = rows.find((r) => crmPhonesMatch(r.phone_digits, phone));
+                if (keys.length) {
+                    const hit = rows.find((r) => crmNationalPhoneKeys(r.phone_digits).some((k) => keys.includes(k)));
                     if (hit) return hit;
                 }
                 const n = name.toLowerCase();
@@ -859,13 +891,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     priorByService = commissionsByService(await findOrderCommissionExpenses(editingTripDbId));
                 }
 
-                const completingNow = (() => {
-                    const st = (document.getElementById('in-status-toggle')?.value || '').toUpperCase();
-                    return st === 'COMPLETE' || st === 'PAID';
-                })();
-                const crmClose = completingNow ? await findPendingCrmSaleClose() : null;
+                const crmClose = await findPendingCrmSaleClose();
                 window._pendingCrmSaleClose = crmClose || null;
-                if (crmClose && !priorByService.sales) {
+                if (crmClose) {
                     priorByService.sales = {
                         amount: Number(crmClose.amount) || 50,
                         description: `Commission — CRM — Sales — ${crmClose.agent_name || ''}`,
@@ -936,6 +964,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const paintOneComm = (key) => {
                     const box = wrap.querySelector(`.osr-comm-box[data-key="${key}"]`);
                     if (!box) return;
+                    if (box.dataset.crmLocked === '1') return;
                     const yesBtn = box.querySelector('.osr-comm-yes');
                     const noBtn = box.querySelector('.osr-comm-no');
                     const fields = box.querySelector('.osr-comm-fields');
@@ -960,6 +989,21 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     const amt = prior ? (parseFloat(prior.amount) || '') : '';
                     const payee = prior ? payeeFromDesc(prior.description) : '';
                     const bank = prior && prior.payment_method === 'bank';
+                    if (key === 'sales' && crmClose) {
+                        commChoice.sales = 'yes';
+                        const box = document.createElement('div');
+                        box.className = 'osr-comm-box';
+                        box.dataset.key = 'sales';
+                        box.dataset.crmLocked = '1';
+                        box.style.cssText = 'padding:16px;border-radius:14px;background:#1f4a3a;border:2px solid #86efac;color:#f6efe4;';
+                        box.innerHTML = `
+                            <div style="font-size:1.05rem;font-weight:900;text-align:center;letter-spacing:0.02em;">CRM SALE — COMMISSION $50</div>
+                            <p style="margin:8px 0 0;font-size:0.85rem;text-align:center;font-weight:700;line-height:1.4;">Closed by <strong>${esc(crmClose.agent_name)}</strong>. This Sales commission is required and is created only when the order is Complete.</p>
+                            <input type="hidden" class="osr-comm-amount" value="${esc(Number(crmClose.amount) || 50)}">
+                            <input type="hidden" class="osr-comm-payee" value="${esc(crmClose.agent_name || '')}">
+                            <input type="hidden" name="osr-comm-pm-sales" value="cash">`;
+                        return box;
+                    }
                     const box = document.createElement('div');
                     box.className = 'osr-comm-box';
                     box.dataset.key = key;
@@ -1000,7 +1044,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const rentChk = () => wrap.querySelector('.osr-chk[data-key="rent"]');
                 const updateCommissionVisibility = () => {
                     Object.keys(ORDER_SERVICE_COMMISSION).forEach((key) => {
-                        const on = !!wrap.querySelector(`.osr-chk[data-key="${key}"]`)?.checked;
+                        const on = !!wrap.querySelector(`.osr-chk[data-key="${key}"]`)?.checked
+                            || (key === 'sales' && !!crmClose);
                         const rowEl = wrap.querySelector(`.osr-row[data-key="${key}"]`);
                         let box = wrap.querySelector(`.osr-comm-box[data-key="${key}"]`);
                         if (on) {
@@ -1180,6 +1225,16 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     const salesSelected = checked('sales') && !checked('rent');
                     const commissions = {};
                     for (const key of Object.keys(ORDER_SERVICE_COMMISSION)) {
+                        if (key === 'sales' && crmClose) {
+                            const box = wrap.querySelector(`.osr-comm-box[data-key="sales"]`);
+                            commissions.sales = {
+                                has: true,
+                                amount: box?.querySelector('.osr-comm-amount')?.value || crmClose.amount || 50,
+                                payee: box?.querySelector('.osr-comm-payee')?.value || crmClose.agent_name || '',
+                                paymentMethod: 'cash'
+                            };
+                            continue;
+                        }
                         if (!checked(key)) {
                             commissions[key] = { has: false };
                             continue;
@@ -2051,17 +2106,13 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 try {
                     if (!isFollowOnSave && isFinalized && window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length) {
                         const pendingCrm = window._pendingCrmSaleClose;
-                        if (pendingCrm && (!window._pendingOrderCommissions.sales || !window._pendingOrderCommissions.sales.has)) {
-                            if (window._pendingOrderCommissions.sales && window._pendingOrderCommissions.sales.has === false) {
-                                /* boss chose No on Sales commission */
-                            } else {
-                                window._pendingOrderCommissions.sales = {
-                                    has: true,
-                                    amount: pendingCrm.amount || 50,
-                                    payee: pendingCrm.agent_name || '',
-                                    paymentMethod: 'cash'
-                                };
-                            }
+                        if (pendingCrm) {
+                            window._pendingOrderCommissions.sales = {
+                                has: true,
+                                amount: pendingCrm.amount || 50,
+                                payee: pendingCrm.agent_name || '',
+                                paymentMethod: 'cash'
+                            };
                         }
                         await syncOrderServiceCommissions({
                             tripId: finalTripId,
