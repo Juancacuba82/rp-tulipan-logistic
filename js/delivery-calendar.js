@@ -594,6 +594,50 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             return 'sales';
         }
 
+        function crmPhoneDigits(raw) {
+            return String(raw || '').replace(/\D/g, '');
+        }
+
+        function crmPhonesMatch(a, b) {
+            const x = crmPhoneDigits(a);
+            const y = crmPhoneDigits(b);
+            if (!x || !y || x.length < 8 || y.length < 8) return false;
+            return x === y || x.endsWith(y.slice(-10)) || y.endsWith(x.slice(-10));
+        }
+
+        async function findPendingCrmSaleClose() {
+            if (typeof db === 'undefined') return null;
+            const phone = crmPhoneDigits(document.getElementById('in-phone')?.value);
+            const custSel = document.getElementById('in-customer-sel');
+            const custMan = document.getElementById('in-customer');
+            const name = ((custMan && custMan.style.display !== 'none') ? custMan.value : (custSel ? custSel.value : '') || '').trim();
+            try {
+                const { data, error } = await db.from('crm_sale_closes')
+                    .select('id,agent_name,amount,customer_name,phone_digits,closed_at')
+                    .is('applied_at', null)
+                    .order('closed_at', { ascending: false })
+                    .limit(80);
+                if (error) throw error;
+                const rows = data || [];
+                if (phone) {
+                    const hit = rows.find((r) => crmPhonesMatch(r.phone_digits, phone));
+                    if (hit) return hit;
+                }
+                const n = name.toLowerCase();
+                if (n && n !== '---') {
+                    return rows.find((r) => String(r.customer_name || '').trim().toLowerCase() === n)
+                        || rows.find((r) => {
+                            const c = String(r.customer_name || '').trim().toLowerCase();
+                            return c && (c.includes(n) || n.includes(c));
+                        })
+                        || null;
+                }
+            } catch (err) {
+                console.warn('CRM sale close lookup:', err);
+            }
+            return null;
+        }
+
         async function findOrderCommissionExpenses(tripId) {
             if (!tripId || typeof db === 'undefined') return [];
             try {
@@ -815,6 +859,20 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     priorByService = commissionsByService(await findOrderCommissionExpenses(editingTripDbId));
                 }
 
+                const completingNow = (() => {
+                    const st = (document.getElementById('in-status-toggle')?.value || '').toUpperCase();
+                    return st === 'COMPLETE' || st === 'PAID';
+                })();
+                const crmClose = completingNow ? await findPendingCrmSaleClose() : null;
+                window._pendingCrmSaleClose = crmClose || null;
+                if (crmClose && !priorByService.sales) {
+                    priorByService.sales = {
+                        amount: Number(crmClose.amount) || 50,
+                        description: `Commission — CRM — Sales — ${crmClose.agent_name || ''}`,
+                        payment_method: 'cash'
+                    };
+                }
+
                 const wrap = document.createElement('div');
                 wrap.id = 'order-services-review-modal';
                 wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.78);display:flex;align-items:center;justify-content:center;z-index:100000;font-family:Outfit,sans-serif;padding:16px;';
@@ -844,6 +902,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         <div style="padding:20px 22px 8px;border-bottom:1px solid #e2e8f0;">
                             <h2 style="margin:0 0 6px;font-size:1.2rem;color:#0f172a;font-weight:800;">Review services on this order</h2>
                             <p style="margin:0;font-size:0.85rem;color:#475569;line-height:1.45;">Confirm what is checked. Missing fields are flagged below, but you can still save.</p>
+                            ${crmClose ? `<div style="margin-top:12px;padding:12px 14px;border-radius:12px;background:#1f4a3a;color:#f6efe4;font-weight:800;line-height:1.4;">CRM: ${esc(crmClose.agent_name)} closed this sale · $${Number(crmClose.amount) || 50} commission. The expense is created only when this order is Complete.</div>` : ''}
                             <div id="osr-common-hint" style="display:none;margin-top:10px;font-size:0.75rem;font-weight:700;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;"></div>
                         </div>
                         <div style="padding:16px 22px;display:flex;flex-direction:column;gap:10px;">
@@ -1199,6 +1258,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 if (!earlyFollowOn) {
                     const review = await showOrderServicesReviewModal();
                     if (!review || !review.confirmed) {
+                        window._pendingCrmSaleClose = null;
                         isSaving = false;
                         restoreTripArchiveButtonUI();
                         return;
@@ -1989,19 +2049,39 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
 
 
                 try {
-                    if (!isFollowOnSave && window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length) {
+                    if (!isFollowOnSave && isFinalized && window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length) {
+                        const pendingCrm = window._pendingCrmSaleClose;
+                        if (pendingCrm && (!window._pendingOrderCommissions.sales || !window._pendingOrderCommissions.sales.has)) {
+                            if (window._pendingOrderCommissions.sales && window._pendingOrderCommissions.sales.has === false) {
+                                /* boss chose No on Sales commission */
+                            } else {
+                                window._pendingOrderCommissions.sales = {
+                                    has: true,
+                                    amount: pendingCrm.amount || 50,
+                                    payee: pendingCrm.agent_name || '',
+                                    paymentMethod: 'cash'
+                                };
+                            }
+                        }
                         await syncOrderServiceCommissions({
                             tripId: finalTripId,
                             orderNo: document.getElementById('in-order')?.value || '---',
                             date: document.getElementById('in-date')?.value || new Date().toISOString().split('T')[0],
                             commissions: window._pendingOrderCommissions
                         });
+                        if (pendingCrm?.id && window._pendingOrderCommissions.sales?.has) {
+                            await db.from('crm_sale_closes').update({
+                                applied_at: new Date().toISOString(),
+                                trip_id: String(finalTripId)
+                            }).eq('id', pendingCrm.id);
+                        }
                     }
                 } catch (commErr) {
                     console.error('Commission expense failed:', commErr);
                     showAppNotice('Order saved, but the commission expense could not be created.', 'warning');
                 }
                 window._pendingOrderCommissions = null;
+                window._pendingCrmSaleClose = null;
 
                 // Check if email send was requested before form is reset
                 const shouldSendEmail = document.getElementById('in-sendemail')?.checked;
