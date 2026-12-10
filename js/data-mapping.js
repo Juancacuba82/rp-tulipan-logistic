@@ -592,6 +592,7 @@ if (document.readyState === 'loading') {
 (function setupOrderMoves() {
     const MOVE_RE = /⟦MOVE\|p:([^|]+)\|n:(\d+)⟧/;
     const PAY_RE = /⟦PAY\|([^⟧]*)⟧/;
+    const COMM_RE = /⟦COMM\|([^⟧]*)⟧/;
 
     window.stripPayTag = function (note) {
         return String(note || '').replace(PAY_RE, '').replace(/\s+/g, ' ').trim();
@@ -620,8 +621,33 @@ if (document.readyState === 'loading') {
         return `${tag} ${clean}`;
     };
 
+    window.stripCommTag = function (note) {
+        return String(note || '').replace(COMM_RE, '').replace(/\s+/g, ' ').trim();
+    };
+
+    window.parseCommMeta = function (note) {
+        const m = String(note || '').match(COMM_RE);
+        if (!m) return {};
+        try {
+            const parsed = JSON.parse(decodeURIComponent(m[1]));
+            return (parsed && typeof parsed === 'object') ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    };
+
+    window.stampCommNote = function (note, commissions) {
+        const clean = window.stripCommTag(note);
+        if (!commissions || typeof commissions !== 'object' || !Object.keys(commissions).length) {
+            return clean || '---';
+        }
+        const tag = `⟦COMM|${encodeURIComponent(JSON.stringify(commissions))}⟧`;
+        if (!clean || clean === '---') return tag;
+        return `${tag} ${clean}`;
+    };
+
     window.stripMoveTag = function (note) {
-        return String(note || '').replace(MOVE_RE, '').replace(PAY_RE, '').replace(/\s+/g, ' ').trim();
+        return String(note || '').replace(MOVE_RE, '').replace(PAY_RE, '').replace(COMM_RE, '').replace(/\s+/g, ' ').trim();
     };
 
     window.parseMoveMeta = function (note) {
@@ -632,10 +658,12 @@ if (document.readyState === 'loading') {
 
     window.stampMoveNote = function (note, parentId, seq) {
         const pay = window.parsePayMeta(note);
+        const comm = window.parseCommMeta ? window.parseCommMeta(note) : {};
         const clean = window.stripMoveTag(note);
         const tag = `⟦MOVE|p:${parentId}|n:${seq}⟧`;
         const withMove = clean ? `${tag} ${clean}` : tag;
-        return window.stampPayNote(withMove, pay);
+        const withPay = window.stampPayNote(withMove, pay);
+        return window.stampCommNote ? window.stampCommNote(withPay, comm) : withPay;
     };
 
     window.isFollowOnTrip = function (row) {

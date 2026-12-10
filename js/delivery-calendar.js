@@ -588,10 +588,50 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             return `Auto-generated from order ${orderNo || '---'} (trip ${tripId} / service:${serviceKey})`;
         }
 
-        function serviceKeyFromCommissionNote(note) {
+        function serviceKeyFromCommissionNote(note, description) {
             const m = String(note || '').match(/service:([a-z]+)/i);
             if (m && ORDER_SERVICE_COMMISSION[m[1].toLowerCase()]) return m[1].toLowerCase();
+            const d = String(description || '').toLowerCase();
+            for (const key of Object.keys(ORDER_SERVICE_COMMISSION)) {
+                const label = ORDER_SERVICE_COMMISSION[key].label.toLowerCase();
+                if (d.includes(`— ${label}`) || d.includes(`- ${label}`) || d.includes(` ${label} `)) return key;
+            }
             return 'sales';
+        }
+
+        function normalizeCommissionDraft(raw) {
+            const out = {};
+            Object.keys(ORDER_SERVICE_COMMISSION).forEach((key) => {
+                const c = raw && raw[key];
+                if (!c) return;
+                out[key] = {
+                    has: !!(c.has),
+                    amount: c.has ? (c.amount || '') : '',
+                    payee: c.has ? (c.payee || '') : '',
+                    paymentMethod: (c.paymentMethod === 'bank') ? 'bank' : 'cash'
+                };
+            });
+            return out;
+        }
+
+        function commissionDraftFromTripNote(note) {
+            return normalizeCommissionDraft(window.parseCommMeta ? window.parseCommMeta(note) : {});
+        }
+
+        function priorMapFromCommissionDraft(draft) {
+            const map = {};
+            Object.keys(draft || {}).forEach((key) => {
+                const c = draft[key];
+                if (!c) return;
+                const meta = ORDER_SERVICE_COMMISSION[key] || ORDER_SERVICE_COMMISSION.sales;
+                map[key] = {
+                    choice: c.has ? 'yes' : 'no',
+                    amount: c.amount,
+                    description: c.payee ? `Commission — --- — ${meta.label} — ${c.payee}` : `Commission — --- — ${meta.label}`,
+                    payment_method: c.paymentMethod || 'cash'
+                };
+            });
+            return map;
         }
 
         function crmPhoneDigits(raw) {
@@ -740,7 +780,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
         function commissionsByService(rows) {
             const map = {};
             (rows || []).forEach((row) => {
-                const key = serviceKeyFromCommissionNote(row.note);
+                const key = serviceKeyFromCommissionNote(row.note, row.description);
                 if (!map[key]) map[key] = row;
             });
             return map;
@@ -912,7 +952,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             return isNaN(n) || n <= 0;
         }
 
-        function showOrderServicesReviewModal() {
+        function showOrderServicesReviewModal(opts) {
+            const modalOpts = opts || {};
             return new Promise(async (resolve) => {
                 const existing = document.getElementById('order-services-review-modal');
                 if (existing) existing.remove();
@@ -936,13 +977,15 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 }));
                 if (!existingYardItems.length && yardOn) existingYardItems.push({ desc: '', price: num('in-yardrate') });
 
-                let priorByService = {};
-                if (editingTripDbId) {
-                    priorByService = commissionsByService(await findOrderCommissionExpenses(editingTripDbId));
+                let priorByService = priorMapFromCommissionDraft(modalOpts.priorDraft || {});
+                if (editingTripDbId && !Object.keys(priorByService).length) {
+                    const expenseMap = commissionsByService(await findOrderCommissionExpenses(editingTripDbId));
+                    Object.keys(expenseMap).forEach((key) => {
+                        priorByService[key] = Object.assign({ choice: 'yes' }, expenseMap[key]);
+                    });
                 }
 
-                const statusNow = (document.getElementById('in-status-toggle')?.value || 'PENDING_PAYMENT').toUpperCase();
-                const completingNow = (statusNow === 'COMPLETE' || statusNow === 'PAID');
+                const completingNow = !!modalOpts.completing;
                 const crmClose = completingNow ? await findPendingCrmSaleClose() : null;
                 window._pendingCrmSaleClose = crmClose || null;
                 if (crmClose) {
@@ -1010,7 +1053,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     return parts.length >= 4 ? parts.slice(3).join(' — ') : '';
                 };
                 Object.keys(ORDER_SERVICE_COMMISSION).forEach((key) => {
-                    commChoice[key] = priorByService[key] ? 'yes' : '';
+                    const prior = priorByService[key];
+                    commChoice[key] = prior ? (prior.choice === 'no' ? 'no' : 'yes') : '';
                 });
 
                 const paintOneComm = (key) => {
@@ -1362,8 +1406,17 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const prevForFollow = (editingTripDbId && window.currentTrips)
                     ? window.currentTrips.find(t => t[0] === editingTripDbId) : null;
                 const earlyFollowOn = !!(window.parseMoveMeta && prevForFollow && window.parseMoveMeta(prevForFollow[25]).parentId);
-                if (!earlyFollowOn) {
-                    const review = await showOrderServicesReviewModal();
+                const isNewOrderSave = !editingTripDbId && editingIndex === null;
+                const wasFinalizedEarly = !!(prevForFollow && (prevForFollow[41] === 'PAID' || prevForFollow[41] === 'COMPLETE'));
+                const finalizeValEarly = (document.getElementById('in-status-toggle')?.value || 'PENDING_PAYMENT').toUpperCase();
+                const isFinalizedEarly = (finalizeValEarly === 'COMPLETE' || finalizeValEarly === 'PAID');
+                const completingNow = isFinalizedEarly && !wasFinalizedEarly;
+                const showCommissionModal = !earlyFollowOn && (isNewOrderSave || completingNow);
+                if (showCommissionModal) {
+                    const review = await showOrderServicesReviewModal({
+                        completing: completingNow,
+                        priorDraft: commissionDraftFromTripNote(prevForFollow ? prevForFollow[25] : '')
+                    });
                     if (!review || !review.confirmed) {
                         window._pendingCrmSaleClose = null;
                         isSaving = false;
@@ -1374,6 +1427,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     window._pendingOrderCommissions = review.commissions || {};
                 } else {
                     window._pendingOrderCommissions = null;
+                    window._pendingCrmSaleClose = null;
                 }
 
                 if (editingIndex === null) {
@@ -1775,6 +1829,12 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         rowData[32] = 'PAID';
                     }
                 }
+                const commToStamp = (window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length)
+                    ? window._pendingOrderCommissions
+                    : commissionDraftFromTripNote(prevCashRow ? prevCashRow[25] : (prevForFollow ? prevForFollow[25] : ''));
+                if (window.stampCommNote && commToStamp && Object.keys(commToStamp).length) {
+                    dbObj.note = window.stampCommNote(dbObj.note, commToStamp);
+                }
                 rowData[25] = dbObj.note;
                 const yardData = {
                     container_no: (document.getElementById('in-ncont')?.value || '---').toUpperCase(),
@@ -2156,7 +2216,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
 
 
                 try {
-                    if (!isFollowOnSave && isFinalized && window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length) {
+                    if (!isFollowOnSave && completingNow && window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length) {
                         const pendingCrm = window._pendingCrmSaleClose;
                         if (pendingCrm) {
                             window._pendingOrderCommissions.sales = {
