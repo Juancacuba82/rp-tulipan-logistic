@@ -665,7 +665,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
         }
 
         function crmNormName(raw) {
-            return String(raw || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+            const folded = String(raw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            return folded.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
         }
 
         function crmLevenshtein(a, b) {
