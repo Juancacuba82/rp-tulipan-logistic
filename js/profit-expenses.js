@@ -492,7 +492,10 @@
             const expenseBanner = document.getElementById('global-expense-banner');
             const expenseCountSpan = document.getElementById('pending-expenses-count');
             if (expenseBanner && expenseCountSpan) {
-                if (pendingThisMonthCount > 0) {
+                if (typeof window.hideAttendanceAndExpensesModules === 'function' && window.hideAttendanceAndExpensesModules()) {
+                    expenseBanner.style.display = 'none';
+                    document.body.classList.remove('expense-banner-active');
+                } else if (pendingThisMonthCount > 0) {
                     expenseCountSpan.textContent = pendingThisMonthCount;
                     expenseBanner.style.display = 'flex';
                     expenseBanner.style.justifyContent = 'center';

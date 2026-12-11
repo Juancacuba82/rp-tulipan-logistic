@@ -6,6 +6,9 @@
 (function () {
 
     function isBillingAdmin() {
+        if (typeof window.canSendInvoicesToAccount === 'function') {
+            return window.canSendInvoicesToAccount();
+        }
         if (typeof window.canManageBillingAndReceivables === 'function') {
             return window.canManageBillingAndReceivables();
         }
@@ -1109,6 +1112,13 @@
     };
 
     window.processMultiRentPayments = async function() {
+        const canPay = typeof window.canManageBillingAndReceivables === 'function'
+            ? window.canManageBillingAndReceivables()
+            : (typeof window.isAdmin === 'function' && window.isAdmin());
+        if (!canPay) {
+            alert('You do not have permission to register payments.');
+            return;
+        }
         const itemsToPay = window.pendingMultiRentals.filter(item => item.periodsToPay > 0);
         
         if (itemsToPay.length === 0) {

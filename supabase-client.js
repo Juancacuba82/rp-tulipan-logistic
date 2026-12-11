@@ -32,16 +32,36 @@ window.isAdmin = isAdmin;
 // Employee with full admin actions in Billing and Accounts Receivable,
 // except delete. Other modules stay employee.
 const BILLING_ACCOUNT_CLERK_EMAILS = ['brenditahdez1208@yahoo.com'];
+// Employee who may send invoices from Billing into Accounts Receivable, but not record AR payments.
+const BILLING_INVOICE_SENDER_EMAILS = ['rptulipantransport@gmail.com'];
+
+function isStaffEmployeeRole() {
+    const role = (window.currentUserRole || '').toLowerCase().trim();
+    return role === 'employee' || role === 'staff';
+}
+
+function canSendInvoicesToAccount() {
+    if (isAdmin()) return true;
+    if (!isStaffEmployeeRole()) return false;
+    const email = (window.userEmail || '').toLowerCase().trim();
+    return BILLING_ACCOUNT_CLERK_EMAILS.includes(email) || BILLING_INVOICE_SENDER_EMAILS.includes(email);
+}
 
 function canManageBillingAndReceivables() {
     if (isAdmin()) return true;
-    const role = (window.currentUserRole || '').toLowerCase().trim();
+    if (!isStaffEmployeeRole()) return false;
     const email = (window.userEmail || '').toLowerCase().trim();
-    const isEmployee = role === 'employee' || role === 'staff';
-    return isEmployee && BILLING_ACCOUNT_CLERK_EMAILS.includes(email);
+    return BILLING_ACCOUNT_CLERK_EMAILS.includes(email);
 }
+window.canSendInvoicesToAccount = canSendInvoicesToAccount;
 window.canManageBillingAndReceivables = canManageBillingAndReceivables;
-window.canCreateInvoicesAndPayments = canManageBillingAndReceivables;
+window.canCreateInvoicesAndPayments = canSendInvoicesToAccount;
+
+function hideAttendanceAndExpensesModules() {
+    const email = (window.userEmail || '').toLowerCase().trim();
+    return BILLING_ACCOUNT_CLERK_EMAILS.includes(email) || BILLING_INVOICE_SENDER_EMAILS.includes(email);
+}
+window.hideAttendanceAndExpensesModules = hideAttendanceAndExpensesModules;
 
 function denyNonAdminDelete() {
     if (!isAdmin()) {

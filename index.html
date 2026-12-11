@@ -22,7 +22,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- supabase-client.js must execute synchronously: inline scripts use db, signIn, checkAuth, etc. -->
-    <script src="./supabase-client.js?v=24"></script>
+    <script src="./supabase-client.js?v=26"></script>
     <script src="./js/force-uppercase.js?v=3"></script>
     <script src="./js/data-mapping.js?v=35"></script>
     <script src="./js/driver-trip-start.js?v=18"></script>
@@ -38,7 +38,7 @@
     <script src="./js/driver-settlements.js?v=1720" defer></script>
     <script src="./js/releases.js?v=1707" defer></script>
     <script src="./js/release-audit.js?v=1" defer></script>
-    <script src="./js/profit-expenses.js?v=1738" defer></script>
+    <script src="./js/profit-expenses.js?v=1739" defer></script>
     <script src="./js/company-money.js?v=40" defer></script>
 
     <script src="./js/docs-receipts.js?v=1732" defer></script>
@@ -47,8 +47,8 @@
     <script src="./js/email-service.js?v=12" defer></script>
     <script src="./js/fleet.js?v=1701" defer></script>
     <script src="./js/tasks.js?v=11" defer></script>
-    <script src="./js/billing-manager.js?v=36" defer></script>
-    <script src="./js/invoice-automation.js?v=22" defer></script>
+    <script src="./js/billing-manager.js?v=37" defer></script>
+    <script src="./js/invoice-automation.js?v=23" defer></script>
     <script src="./js/attendance.js?v=5" defer></script>
     <script src="./js/accounting.js?v=110" defer></script>
     <script src="./js/receivables.js?v=38" defer></script>
@@ -7744,7 +7744,9 @@
             const emailBtn = document.getElementById('btn-email-settings');
             if (emailBtn) emailBtn.style.display = isAdmin ? 'inline-flex' : 'none';
 
-            const canManageBilling = isAdmin || (typeof window.canManageBillingAndReceivables === 'function' && window.canManageBillingAndReceivables());
+            const canManageBilling = isAdmin
+                || (typeof window.canSendInvoicesToAccount === 'function' && window.canSendInvoicesToAccount())
+                || (typeof window.canManageBillingAndReceivables === 'function' && window.canManageBillingAndReceivables());
             ['btn-send-filtered-invoice', 'btn-bulk-create', 'btn-bulk-send', 'mb-btn-send-email', 'mb-btn-create-record'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el && !canManageBilling) el.style.display = 'none';
@@ -7770,6 +7772,23 @@
                 // Employee/staff: staff modules + read-only Billing and Accounts Receivable (no Profit)
                 setDisplay(adminOnlySelectors, 'none');
                 setDisplay([...staffOnlySelectors, ...receivablesSelectors], '');
+                if (typeof window.hideAttendanceAndExpensesModules === 'function' && window.hideAttendanceAndExpensesModules()) {
+                    setDisplay([
+                        'button[onclick*="expenses"]',
+                        'button[onclick*="attendance"]',
+                        'button[onclick*="inventory"]',
+                        '.dash-card[onclick*="attendance"]',
+                        '.dash-card[onclick*="expenses"]',
+                        '.dash-card[onclick*="inventory"]',
+                        '#card-attendance',
+                        '#btn-attendance-nav',
+                        '#nav-actions-container button[onclick*="attendance"]',
+                        '#nav-actions-container button[onclick*="expenses"]',
+                        '#nav-actions-container button[onclick*="inventory"]'
+                    ], 'none');
+                    const expBanner = document.getElementById('global-expense-banner');
+                    if (expBanner) expBanner.style.display = 'none';
+                }
             } else if (isStudent) {
                 // Student: staff modules, but not Profit or Accounts Receivable
                 setDisplay(adminOnlySelectors, 'none');
@@ -8114,6 +8133,9 @@
                 }
             } else if (normalizedRole === 'employee' || normalizedRole === 'staff') {
                 const forbiddenForEmployees = ['profit-report', 'company-money', 'accounting'];
+                if (typeof window.hideAttendanceAndExpensesModules === 'function' && window.hideAttendanceAndExpensesModules()) {
+                    forbiddenForEmployees.push('attendance', 'expenses', 'inventory');
+                }
                 if (forbiddenForEmployees.includes(finalView)) {
                     console.warn("Restricted user redirected to Hero from:", finalView);
                     finalView = 'hero';
@@ -8186,9 +8208,12 @@
 
                         // Show attendance card for admin, employee, and student
                         const cardAtt = document.getElementById('card-attendance');
-                        const canSeeAtt = (normalizedRole === 'admin' || normalizedRole === 'employee' || normalizedRole === 'student' || normalizedRole === 'staff');
+                        const hideAttExp = typeof window.hideAttendanceAndExpensesModules === 'function' && window.hideAttendanceAndExpensesModules();
+                        const canSeeAtt = !hideAttExp && (normalizedRole === 'admin' || normalizedRole === 'employee' || normalizedRole === 'student' || normalizedRole === 'staff');
                         if (cardAtt && canSeeAtt) {
                             cardAtt.style.display = 'flex';
+                        } else if (cardAtt && hideAttExp) {
+                            cardAtt.style.display = 'none';
                         }
                     } else {
                         header.classList.add('navbar-fixed-solid');
