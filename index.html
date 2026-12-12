@@ -22,7 +22,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- supabase-client.js must execute synchronously: inline scripts use db, signIn, checkAuth, etc. -->
-    <script src="./supabase-client.js?v=26"></script>
+    <script src="./supabase-client.js?v=27"></script>
     <script src="./js/force-uppercase.js?v=3"></script>
     <script src="./js/data-mapping.js?v=35"></script>
     <script src="./js/driver-trip-start.js?v=18"></script>
@@ -34,7 +34,7 @@
     <!-- Feature modules: safe to defer since they register on window.* and are called lazily -->
     <script src="./js/data-managers.js?v=1718" defer></script>
     <script src="./js/release-stock.js?v=1" defer></script>
-    <script src="./js/delivery-calendar.js?v=1784" defer></script>
+    <script src="./js/delivery-calendar.js?v=1785" defer></script>
     <script src="./js/driver-settlements.js?v=1720" defer></script>
     <script src="./js/releases.js?v=1707" defer></script>
     <script src="./js/release-audit.js?v=1" defer></script>
@@ -49,7 +49,7 @@
     <script src="./js/tasks.js?v=11" defer></script>
     <script src="./js/billing-manager.js?v=37" defer></script>
     <script src="./js/invoice-automation.js?v=23" defer></script>
-    <script src="./js/attendance.js?v=5" defer></script>
+    <script src="./js/attendance.js?v=7" defer></script>
     <script src="./js/accounting.js?v=110" defer></script>
     <script src="./js/receivables.js?v=38" defer></script>
     <script src="./js/customer-statement.js?v=3" defer></script>
@@ -7916,7 +7916,8 @@
             // --- ATTENDANCE VISIBILITY OVERRIDE ---
             const btnAttendanceNav = document.getElementById('btn-attendance-nav');
             const cardAttendance = document.getElementById('card-attendance');
-            const canSeeAttendance = isAdmin || isEmployee || isStudent;
+            const hideAttExpNav = typeof window.hideAttendanceAndExpensesModules === 'function' && window.hideAttendanceAndExpensesModules();
+            const canSeeAttendance = isAdmin || ((!hideAttExpNav) && (isEmployee || isStudent));
 
             if (btnAttendanceNav) {
                 btnAttendanceNav.style.display = canSeeAttendance ? 'inline-block' : 'none';
@@ -8206,14 +8207,12 @@
                             }
                         }
 
-                        // Show attendance card for admin, employee, and student
                         const cardAtt = document.getElementById('card-attendance');
                         const hideAttExp = typeof window.hideAttendanceAndExpensesModules === 'function' && window.hideAttendanceAndExpensesModules();
-                        const canSeeAtt = !hideAttExp && (normalizedRole === 'admin' || normalizedRole === 'employee' || normalizedRole === 'student' || normalizedRole === 'staff');
-                        if (cardAtt && canSeeAtt) {
-                            cardAtt.style.display = 'flex';
-                        } else if (cardAtt && hideAttExp) {
-                            cardAtt.style.display = 'none';
+                        const canSeeAtt = normalizedRole === 'admin'
+                            || (!hideAttExp && (normalizedRole === 'employee' || normalizedRole === 'student' || normalizedRole === 'staff'));
+                        if (cardAtt) {
+                            cardAtt.style.display = canSeeAtt ? 'flex' : 'none';
                         }
                     } else {
                         header.classList.add('navbar-fixed-solid');

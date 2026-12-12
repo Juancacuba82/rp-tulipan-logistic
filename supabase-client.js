@@ -58,6 +58,7 @@ window.canManageBillingAndReceivables = canManageBillingAndReceivables;
 window.canCreateInvoicesAndPayments = canSendInvoicesToAccount;
 
 function hideAttendanceAndExpensesModules() {
+    if (isAdmin()) return false;
     const email = (window.userEmail || '').toLowerCase().trim();
     return BILLING_ACCOUNT_CLERK_EMAILS.includes(email) || BILLING_INVOICE_SENDER_EMAILS.includes(email);
 }

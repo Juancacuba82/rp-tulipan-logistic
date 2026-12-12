@@ -584,8 +584,47 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             rent: { label: 'Rent', profitLine: 'rpt_sales' }
         };
 
-        function orderCommissionNote(tripId, orderNo, serviceKey) {
-            return `Auto-generated from order ${orderNo || '---'} (trip ${tripId} / service:${serviceKey})`;
+        function orderCommissionNote(tripId, orderNo, serviceKey, fromCrm) {
+            const crmBit = fromCrm ? ' / crm' : '';
+            return `Auto-generated from order ${orderNo || '---'} (trip ${tripId} / service:${serviceKey}${crmBit})`;
+        }
+
+        function isInternalTeamCommissionPayee(payee) {
+            const n = String(payee || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            if (!n) return false;
+            if (n.includes('ISABELLA')) return true;
+            if (n.includes('BIANCA') || n.includes('BRENDA')) return true;
+            if (n.includes('JUAN') && (n.includes('CARLO') || n.includes('CATHALIA'))) return true;
+            return false;
+        }
+
+        function commissionNoteIsCrm(note) {
+            return /\/ crm\b/i.test(String(note || '')) || /\bCRM\b/i.test(String(note || ''));
+        }
+
+        function sanitizeOrderCommissions(raw, crmSalesAllowed) {
+            const out = {};
+            Object.keys(ORDER_SERVICE_COMMISSION).forEach((key) => {
+                const c = raw && raw[key];
+                if (!c || !c.has) {
+                    out[key] = { has: false };
+                    return;
+                }
+                const payee = String(c.payee || '').trim();
+                const fromCrm = !!(c.fromCrm || (key === 'sales' && crmSalesAllowed));
+                if (isInternalTeamCommissionPayee(payee) && !fromCrm) {
+                    out[key] = { has: false };
+                    return;
+                }
+                out[key] = {
+                    has: true,
+                    amount: c.amount,
+                    payee,
+                    paymentMethod: (c.paymentMethod === 'bank') ? 'bank' : 'cash',
+                    fromCrm: !!(fromCrm && key === 'sales')
+                };
+            });
+            return out;
         }
 
         function serviceKeyFromCommissionNote(note, description) {
@@ -726,6 +765,22 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             ].join(' | ');
         }
 
+        async function findCrmSaleCloseForOrder(tripId) {
+            if (tripId && typeof db !== 'undefined') {
+                try {
+                    const { data, error } = await db.from('crm_sale_closes')
+                        .select('id,agent_name,amount,customer_name,phone_digits,closed_at,applied_at,trip_id')
+                        .eq('trip_id', String(tripId))
+                        .order('closed_at', { ascending: false })
+                        .limit(1);
+                    if (!error && data && data[0]) return data[0];
+                } catch (err) {
+                    console.warn('CRM sale close by trip:', err);
+                }
+            }
+            return findPendingCrmSaleClose();
+        }
+
         async function findPendingCrmSaleClose() {
             if (typeof db === 'undefined') return null;
             const hay = crmOrderPhoneHaystack();
@@ -806,8 +861,10 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const amount = has ? (parseFloat(commission.amount) || 0) : 0;
             const payee = (commission && commission.payee) ? String(commission.payee).trim() : '';
             const pm = (commission && commission.paymentMethod === 'bank') ? 'bank' : 'cash';
+            const fromCrm = !!(commission && commission.fromCrm) || (serviceKey === 'sales' && commissionNoteIsCrm(existing && existing.note));
+            const blockedTeamManual = has && isInternalTeamCommissionPayee(payee) && !fromCrm;
 
-            if (!has || amount <= 0) {
+            if (!has || amount <= 0 || blockedTeamManual) {
                 await removeCommissionExpense(existing);
                 return;
             }
@@ -815,7 +872,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const desc = payee
                 ? `Commission — ${orderNo || '---'} — ${meta.label} — ${payee}`
                 : `Commission — ${orderNo || '---'} — ${meta.label}`;
-            const note = orderCommissionNote(tripId, orderNo, serviceKey);
+            const note = orderCommissionNote(tripId, orderNo, serviceKey, fromCrm);
             const rowData = [
                 date || new Date().toISOString().split('T')[0],
                 'COMMISSION',
@@ -987,7 +1044,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 }
 
                 const completingNow = !!modalOpts.completing;
-                const crmClose = completingNow ? await findPendingCrmSaleClose() : null;
+                const crmClose = await findCrmSaleCloseForOrder(modalOpts.tripId || editingTripDbId);
                 window._pendingCrmSaleClose = crmClose || null;
                 if (crmClose) {
                     priorByService.sales = {
@@ -1026,7 +1083,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         <div style="padding:20px 22px 8px;border-bottom:1px solid #e2e8f0;">
                             <h2 style="margin:0 0 6px;font-size:1.2rem;color:#0f172a;font-weight:800;">Review services on this order</h2>
                             <p style="margin:0;font-size:0.85rem;color:#475569;line-height:1.45;">Confirm what is checked. Missing fields are flagged below, but you can still save.</p>
-                            ${crmClose ? `<div style="margin-top:12px;padding:12px 14px;border-radius:12px;background:#1f4a3a;color:#f6efe4;font-weight:800;line-height:1.4;">CRM: ${esc(crmClose.agent_name)} closed this sale · $${Number(crmClose.amount) || 50} commission. The expense is created only when this order is Complete.</div>` : ''}
+                            ${crmClose ? `<div style="margin-top:12px;padding:12px 14px;border-radius:12px;background:#1f4a3a;color:#f6efe4;font-weight:800;line-height:1.4;">CRM: ${esc(crmClose.agent_name)} closed this sale · $${Number(crmClose.amount) || 50} commission. Team commission (Bianca, Isabella, Juan) only comes from CRM. Manual commissions are for third parties. Expense is written when the order is Complete.</div>` : `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-weight:700;font-size:0.8rem;line-height:1.4;">Manual commission is for third parties only. Bianca, Isabella and Juan are paid only when the sale was closed in the CRM.</div>`}
                             <div id="osr-common-hint" style="display:none;margin-top:10px;font-size:0.75rem;font-weight:700;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;"></div>
                         </div>
                         <div style="padding:16px 22px;display:flex;flex-direction:column;gap:10px;">
@@ -1084,8 +1141,11 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     const meta = ORDER_SERVICE_COMMISSION[key];
                     const prior = priorByService[key];
                     const amt = prior ? (parseFloat(prior.amount) || '') : '';
-                    const payee = prior ? payeeFromDesc(prior.description) : '';
+                    const payee = prior ? (prior.payee || payeeFromDesc(prior.description)) : '';
                     const bank = prior && prior.payment_method === 'bank';
+                    if (isInternalTeamCommissionPayee(payee) && !(key === 'sales' && crmClose)) {
+                        commChoice[key] = 'no';
+                    }
                     if (key === 'sales' && crmClose) {
                         commChoice.sales = 'yes';
                         const box = document.createElement('div');
@@ -1107,7 +1167,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     box.style.cssText = 'padding:16px;border-radius:14px;background:#450a0a;border:2px solid #ef4444;color:#fff;';
                     box.innerHTML = `
                         <div style="font-size:1.02rem;font-weight:900;letter-spacing:0.02em;color:#fecaca;text-align:center;">DOES THIS ${meta.label.toUpperCase()} HAVE A COMMISSION?</div>
-                        <p style="margin:8px 0 14px;font-size:0.8rem;color:#fecaca;text-align:center;font-weight:700;line-height:1.4;">Required. Choose Yes or No to save. This creates an expense on ${meta.profitLine === 'rpt_transportation' ? 'Transportation' : (meta.profitLine === 'rpt_yard' ? 'Yard' : 'Sales')}.</p>
+                            <p style="margin:8px 0 14px;font-size:0.8rem;color:#fecaca;text-align:center;font-weight:700;line-height:1.4;">Required. Third parties only. Team names (Bianca, Isabella, Juan) are CRM-only. This creates an expense on ${meta.profitLine === 'rpt_transportation' ? 'Transportation' : (meta.profitLine === 'rpt_yard' ? 'Yard' : 'Sales')}.</p>
                         <div style="display:flex;gap:10px;justify-content:center;">
                             <button type="button" class="osr-comm-yes" style="flex:1;padding:12px;border-radius:10px;border:2px solid #fca5a5;background:transparent;color:#fff;font-weight:900;cursor:pointer;">YES, IT DOES</button>
                             <button type="button" class="osr-comm-no" style="flex:1;padding:12px;border-radius:10px;border:2px solid #fca5a5;background:transparent;color:#fff;font-weight:900;cursor:pointer;">NO COMMISSION</button>
@@ -1116,8 +1176,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                             <label style="font-size:0.75rem;font-weight:800;color:#fecaca;">Commission amount (not subtracted from ${meta.label})
                                 <input type="number" class="osr-comm-amount" placeholder="0.00" step="0.01" value="${esc(amt)}" style="width:100%;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #fca5a5;font-weight:800;color:#7f1d1d;">
                             </label>
-                            <label style="font-size:0.75rem;font-weight:800;color:#fecaca;">Pay to (optional)
-                                <input type="text" class="osr-comm-payee" placeholder="Name" value="${esc(payee)}" style="width:100%;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #fca5a5;font-weight:700;color:#7f1d1d;">
+                            <label style="font-size:0.75rem;font-weight:800;color:#fecaca;">Pay to (third party, not team)
+                                <input type="text" class="osr-comm-payee" placeholder="Third-party name" value="${esc(isInternalTeamCommissionPayee(payee) ? '' : payee)}" style="width:100%;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #fca5a5;font-weight:700;color:#7f1d1d;">
                             </label>
                             <div style="display:flex;gap:8px;">
                                 <label style="flex:1;font-size:0.75rem;font-weight:800;color:#fecaca;display:flex;align-items:center;gap:6px;"><input type="radio" name="osr-comm-pm-${key}" value="cash" ${bank ? '' : 'checked'}> CASH</label>
@@ -1328,7 +1388,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                                 has: true,
                                 amount: box?.querySelector('.osr-comm-amount')?.value || crmClose.amount || 50,
                                 payee: box?.querySelector('.osr-comm-payee')?.value || crmClose.agent_name || '',
-                                paymentMethod: 'cash'
+                                paymentMethod: 'cash',
+                                fromCrm: true
                             };
                             continue;
                         }
@@ -1348,6 +1409,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         }
                         if (choice === 'yes') {
                             const amt = parseFloat(box?.querySelector('.osr-comm-amount')?.value || '0') || 0;
+                            const payeeVal = (box.querySelector('.osr-comm-payee')?.value || '').trim();
                             if (amt <= 0) {
                                 if (errEl) {
                                     errEl.textContent = `Enter the ${ORDER_SERVICE_COMMISSION[key].label} commission amount.`;
@@ -1356,10 +1418,18 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                                 box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                                 return;
                             }
+                            if (isInternalTeamCommissionPayee(payeeVal)) {
+                                if (errEl) {
+                                    errEl.textContent = 'Bianca, Isabella and Juan can only receive CRM commissions. Manual payee must be a third party.';
+                                    errEl.style.display = 'block';
+                                }
+                                box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                return;
+                            }
                             commissions[key] = {
                                 has: true,
                                 amount: box.querySelector('.osr-comm-amount')?.value,
-                                payee: box.querySelector('.osr-comm-payee')?.value || '',
+                                payee: payeeVal,
                                 paymentMethod: box.querySelector(`input[name="osr-comm-pm-${key}"]:checked`)?.value || 'cash'
                             };
                         } else {
@@ -1412,10 +1482,11 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const finalizeValEarly = (document.getElementById('in-status-toggle')?.value || 'PENDING_PAYMENT').toUpperCase();
                 const isFinalizedEarly = (finalizeValEarly === 'COMPLETE' || finalizeValEarly === 'PAID');
                 const completingNow = isFinalizedEarly && !wasFinalizedEarly;
-                const showCommissionModal = !earlyFollowOn && (isNewOrderSave || completingNow);
+                const showCommissionModal = !earlyFollowOn;
                 if (showCommissionModal) {
                     const review = await showOrderServicesReviewModal({
                         completing: completingNow,
+                        tripId: editingTripDbId,
                         priorDraft: commissionDraftFromTripNote(prevForFollow ? prevForFollow[25] : '')
                     });
                     if (!review || !review.confirmed) {
@@ -1425,7 +1496,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         return;
                     }
                     applyOrderServicesReview(review.services);
-                    window._pendingOrderCommissions = review.commissions || {};
+                    window._pendingOrderCommissions = sanitizeOrderCommissions(review.commissions || {}, !!window._pendingCrmSaleClose);
                 } else {
                     window._pendingOrderCommissions = null;
                     window._pendingCrmSaleClose = null;
@@ -1830,9 +1901,12 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         rowData[32] = 'PAID';
                     }
                 }
-                const commToStamp = (window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length)
-                    ? window._pendingOrderCommissions
-                    : commissionDraftFromTripNote(prevCashRow ? prevCashRow[25] : (prevForFollow ? prevForFollow[25] : ''));
+                const commToStamp = sanitizeOrderCommissions(
+                    (window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length)
+                        ? window._pendingOrderCommissions
+                        : commissionDraftFromTripNote(prevCashRow ? prevCashRow[25] : (prevForFollow ? prevForFollow[25] : '')),
+                    !!window._pendingCrmSaleClose
+                );
                 if (window.stampCommNote && commToStamp && Object.keys(commToStamp).length) {
                     dbObj.note = window.stampCommNote(dbObj.note, commToStamp);
                 }
@@ -2217,23 +2291,29 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
 
 
                 try {
-                    if (!isFollowOnSave && completingNow && window._pendingOrderCommissions && Object.keys(window._pendingOrderCommissions).length) {
-                        const pendingCrm = window._pendingCrmSaleClose;
+                    const pendingCrm = window._pendingCrmSaleClose;
+                    const shouldWriteCommissionExpenses = !isFollowOnSave
+                        && window._pendingOrderCommissions
+                        && Object.keys(window._pendingOrderCommissions).length
+                        && (completingNow || (wasFinalizedEarly && isFinalizedEarly));
+                    if (shouldWriteCommissionExpenses) {
                         if (pendingCrm) {
                             window._pendingOrderCommissions.sales = {
                                 has: true,
                                 amount: pendingCrm.amount || 50,
                                 payee: pendingCrm.agent_name || '',
-                                paymentMethod: 'cash'
+                                paymentMethod: 'cash',
+                                fromCrm: true
                             };
                         }
+                        const commsToWrite = sanitizeOrderCommissions(window._pendingOrderCommissions, !!pendingCrm);
                         await syncOrderServiceCommissions({
                             tripId: finalTripId,
                             orderNo: document.getElementById('in-order')?.value || '---',
                             date: document.getElementById('in-date')?.value || new Date().toISOString().split('T')[0],
-                            commissions: window._pendingOrderCommissions
+                            commissions: commsToWrite
                         });
-                        if (pendingCrm?.id && window._pendingOrderCommissions.sales?.has) {
+                        if (pendingCrm?.id && !pendingCrm.applied_at && commsToWrite.sales?.has) {
                             await db.from('crm_sale_closes').update({
                                 applied_at: new Date().toISOString(),
                                 trip_id: String(finalTripId)

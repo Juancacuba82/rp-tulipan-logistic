@@ -722,6 +722,246 @@ window.handleClockOut = async function() {
     }
 };
 
+function attEscHtml(value) {
+    return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+const ATT_COMMISSION_ALIASES = {
+    'brenditahdez1208@yahoo.com': ['BIANCA', 'BRENDA'],
+    'rptulipantransport@gmail.com': ['ISABELLA']
+};
+
+function attendanceRangeDates(startDate, endDate) {
+    let from = (startDate || '').trim();
+    let to = (endDate || '').trim();
+    if (!from) {
+        const d = new Date();
+        d.setDate(d.getDate() - 30);
+        from = d.toISOString().split('T')[0];
+    }
+    return { from, to };
+}
+
+function commissionTextMatchesPerson(description, note, name, email) {
+    const hay = `${description || ''} ${note || ''}`.toUpperCase();
+    if (!hay.trim()) return false;
+    const n = attNormName(name);
+    if (n && hay.includes(n)) return true;
+    const first = n.split(/\s+/).filter(Boolean)[0] || '';
+    if (first.length >= 4 && hay.includes(first)) return true;
+    const local = attNormEmail(email).split('@')[0];
+    if (local && local.length >= 4 && hay.includes(local.toUpperCase())) return true;
+    const aliases = ATT_COMMISSION_ALIASES[attNormEmail(email)] || [];
+    return aliases.some(part => part && hay.includes(String(part).toUpperCase()));
+}
+
+async function fetchCommissionExpensesInRange(fromDate, toDate) {
+    if (!window.db) return [];
+    try {
+        let query = window.db.from('expenses')
+            .select('id, date, amount, description, note, category')
+            .or('is_deleted.eq.false,is_deleted.is.null')
+            .order('date', { ascending: false })
+            .limit(1000);
+        if (fromDate) query = query.gte('date', fromDate);
+        if (toDate) query = query.lte('date', toDate);
+        const { data, error } = await query;
+        if (error) throw error;
+        return (data || []).filter(row => {
+            const cat = (row.category || '').toString().trim().toUpperCase();
+            return cat === 'COMMISSION';
+        });
+    } catch (err) {
+        console.warn('Could not load commissions for attendance:', err);
+        return [];
+    }
+}
+
+function assignCommissionsToPayroll(payrollSummary, commissionRows) {
+    const people = Object.entries(payrollSummary).map(([name, data]) => ({
+        name,
+        email: data.email || ''
+    }));
+    (window._attendanceVisibleEmployees || []).forEach(emp => {
+        if (!emp || !emp.name) return;
+        if (isHiddenAttendancePerson(emp.name, emp.email)) return;
+        if (!payrollSummary[emp.name]) {
+            payrollSummary[emp.name] = { hours: 0, pay: 0, email: emp.email || '', commission: 0 };
+            people.push({ name: emp.name, email: emp.email || '' });
+        }
+    });
+    Object.values(payrollSummary).forEach(data => {
+        if (data.commission == null) data.commission = 0;
+    });
+
+    commissionRows.forEach(row => {
+        const amount = parseFloat(row.amount) || 0;
+        if (amount <= 0) return;
+        const hits = people.filter(p => commissionTextMatchesPerson(row.description, row.note, p.name, p.email));
+        if (hits.length !== 1) return;
+        const target = payrollSummary[hits[0].name];
+        if (target) target.commission += amount;
+    });
+}
+
+window.payEmployee = async function(employeeName, employeeEmail, amount) {
+    const role = (window.currentUserRole || '').toLowerCase().trim();
+    if (role !== 'admin') {
+        alert('Only administrators can register salary payments.');
+        return;
+    }
+    if (!window.db) {
+        alert('Database is not ready. Refresh and try again.');
+        return;
+    }
+
+    const total = parseFloat(amount);
+    if (!Number.isFinite(total) || total <= 0) {
+        alert('Invalid payment amount.');
+        return;
+    }
+
+    const today = new Date().toISOString().split('T')[0];
+    const startDate = document.getElementById('att-start-date')?.value || '';
+    const endDate = document.getElementById('att-end-date')?.value || '';
+    const periodLabel = (startDate && endDate) ? `${startDate} to ${endDate}` : today;
+    const safeName = attEscHtml(employeeName);
+
+    const paymentMethodResult = await new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:flex;justify-content:center;align-items:center;z-index:200000;';
+
+        const modal = document.createElement('div');
+        modal.style.cssText = 'background:white;padding:25px;border-radius:12px;text-align:center;min-width:320px;box-shadow:0 10px 25px rgba(0,0,0,0.2);';
+        modal.innerHTML = `
+            <h3 style="margin-top:0;color:#1e293b;font-size:1.2rem;">Select Payment Method</h3>
+            <p style="font-size:0.9rem;color:#64748b;margin-bottom:20px;">Paying <b>$${total.toFixed(2)}</b> to ${safeName}</p>
+            <div style="display:flex;flex-direction:column;gap:12px;">
+                <button type="button" id="pm-bank" style="padding:12px;background:#3b82f6;color:white;border:none;border-radius:8px;cursor:pointer;font-weight:bold;font-size:1rem;">BANK / ONLINE</button>
+                <button type="button" id="pm-cash" style="padding:12px;background:#10b981;color:white;border:none;border-radius:8px;cursor:pointer;font-weight:bold;font-size:1rem;">CASH</button>
+                <button type="button" id="pm-split" style="padding:12px;background:#f59e0b;color:white;border:none;border-radius:8px;cursor:pointer;font-weight:bold;font-size:1rem;">SPLIT (Cash + Bank)</button>
+                <button type="button" id="pm-cancel" style="padding:12px;background:#ef4444;color:white;border:none;border-radius:8px;cursor:pointer;font-weight:bold;font-size:1rem;margin-top:10px;">CANCEL</button>
+            </div>
+        `;
+
+        overlay.appendChild(modal);
+        document.body.appendChild(overlay);
+
+        const cleanup = () => {
+            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        };
+
+        const bankBtn = modal.querySelector('#pm-bank');
+        const cashBtn = modal.querySelector('#pm-cash');
+        const cancelBtn = modal.querySelector('#pm-cancel');
+        const splitBtn = modal.querySelector('#pm-split');
+        if (bankBtn) bankBtn.onclick = () => { cleanup(); resolve({ method: 'bank' }); };
+        if (cashBtn) cashBtn.onclick = () => { cleanup(); resolve({ method: 'cash' }); };
+        if (cancelBtn) cancelBtn.onclick = () => { cleanup(); resolve(null); };
+        if (splitBtn) {
+            splitBtn.onclick = () => {
+                const cashStr = prompt(`SPLIT PAYMENT: Total is $${total.toFixed(2)}.\nHow much of this is paid in CASH?`);
+                if (cashStr === null) return;
+                const cashAmt = parseFloat(cashStr);
+                if (!Number.isFinite(cashAmt) || cashAmt <= 0 || cashAmt >= total) {
+                    alert('Invalid cash amount.');
+                    return;
+                }
+                cleanup();
+                resolve({ method: 'split', cashAmount: cashAmt, bankAmount: total - cashAmt });
+            };
+        }
+    });
+
+    if (!paymentMethodResult) return;
+
+    try {
+        const baseNote = `Period: ${periodLabel} | Email: ${employeeEmail || ''}`;
+        const { data: existing, error: checkError } = await window.db.from('expenses')
+            .select('id')
+            .eq('category', 'PAYROLL')
+            .ilike('description', `Salary Payment%${employeeName}%`)
+            .ilike('note', `%${baseNote}%`);
+
+        if (checkError) throw checkError;
+
+        if (existing && existing.length > 0) {
+            alert(`ERROR: Ya existe un registro de pago para ${employeeName} en el periodo ${periodLabel} en el módulo de Gastos.\n\nNo se creará un duplicado.`);
+            return;
+        }
+
+        const expenseObjs = [];
+        if (paymentMethodResult.method === 'split') {
+            if (paymentMethodResult.cashAmount > 0) {
+                expenseObjs.push({
+                    date: today,
+                    category: 'PAYROLL',
+                    description: `Salary Payment (Cash) - ${employeeName}`,
+                    amount: paymentMethodResult.cashAmount,
+                    note: `${baseNote} | SPLIT`,
+                    profit_line: 'rpt_operating',
+                    payment_method: 'cash'
+                });
+            }
+            if (paymentMethodResult.bankAmount > 0) {
+                expenseObjs.push({
+                    date: today,
+                    category: 'PAYROLL',
+                    description: `Salary Payment (Bank) - ${employeeName}`,
+                    amount: paymentMethodResult.bankAmount,
+                    note: `${baseNote} | SPLIT`,
+                    profit_line: 'rpt_operating',
+                    payment_method: 'bank'
+                });
+            }
+        } else {
+            expenseObjs.push({
+                date: today,
+                category: 'PAYROLL',
+                description: `Salary Payment - ${employeeName}`,
+                amount: total,
+                note: baseNote,
+                profit_line: 'rpt_operating',
+                payment_method: paymentMethodResult.method
+            });
+        }
+
+        for (const expenseObj of expenseObjs) {
+            let saved = null;
+            if (typeof window.addExpense === 'function') {
+                saved = await window.addExpense(expenseObj);
+            } else {
+                const { data, error } = await window.db.from('expenses').insert([expenseObj]).select();
+                if (error) throw error;
+                saved = data;
+            }
+            const row = saved && saved[0];
+            if (row) {
+                if (typeof window.mapExpenseToArray === 'function') {
+                    if (!Array.isArray(window.currentExpenses)) window.currentExpenses = [];
+                    window.currentExpenses.unshift(window.mapExpenseToArray(row));
+                }
+                if (typeof window.syncExpenseToLedger === 'function') {
+                    window.syncExpenseToLedger(row, 'add');
+                }
+            }
+        }
+
+        if (typeof window.loadExpensesData === 'function') {
+            await window.loadExpensesData(true);
+        }
+
+        alert(`Payment of $${total.toLocaleString('en-US', { minimumFractionDigits: 2 })} registered for ${employeeName}.\n\nYou can find it in Expense Management.`);
+    } catch (err) {
+        console.error('Error registering salary payment:', err);
+        alert('Failed to register payment: ' + (err.message || JSON.stringify(err)));
+    }
+};
+
 window.currentAttendanceData = null;
 window.loadAttendanceData = async function(force = false) {
     if (!window.db) return;
@@ -799,14 +1039,13 @@ window.loadAttendanceData = async function(force = false) {
         tbody.innerHTML = '';
         if (!data || data.length === 0) {
             tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No records found.</td></tr>';
-            return;
         }
 
         // Logic to pair IN/OUT logs into sessions
         const employeeSessions = {}; // Store active session per employee
         const allSessions = [];
 
-        data.forEach(log => {
+        (data || []).forEach(log => {
             const lookupEmail = (log.user_email || '').toString().toLowerCase().trim();
             const employee = (window.globalUserNameMap && window.globalUserNameMap[lookupEmail]) 
                 ? window.globalUserNameMap[lookupEmail] 
@@ -905,7 +1144,7 @@ window.loadAttendanceData = async function(force = false) {
         // --- NEW: PAYROLL CALCULATION ---
         const HOURLY_RATES = loadAttendanceHourlyRates();
 
-        const payrollSummary = {}; // employeeName -> { hours, pay, email }
+        const payrollSummary = {}; // employeeName -> { hours, pay, email, commission }
 
         allSessions.forEach(s => {
             if (s.inTimestamp && s.outTimestamp) {
@@ -925,10 +1164,32 @@ window.loadAttendanceData = async function(force = false) {
 
             if (s.employee) {
                 if (!payrollSummary[s.employee]) {
-                    payrollSummary[s.employee] = { hours: 0, pay: 0, email: s.email };
+                    payrollSummary[s.employee] = { hours: 0, pay: 0, email: s.email, commission: 0 };
                 }
                 payrollSummary[s.employee].hours += s.hours;
                 payrollSummary[s.employee].pay += s.pay;
+            }
+        });
+
+        const { from: commFrom, to: commTo } = attendanceRangeDates(startDate, endDate);
+        const commissionRows = await fetchCommissionExpensesInRange(commFrom, commTo);
+        assignCommissionsToPayroll(payrollSummary, commissionRows);
+
+        if (filterEmployee) {
+            Object.keys(payrollSummary).forEach(name => {
+                const row = payrollSummary[name];
+                const email = attNormEmail(row.email);
+                const keep = filterEmployee.includes('@')
+                    ? email === attNormEmail(filterEmployee)
+                    : attNormName(name) === attNormName(filterEmployee) || email === attNormEmail(filterEmployee);
+                if (!keep) delete payrollSummary[name];
+            });
+        }
+
+        Object.keys(payrollSummary).forEach(name => {
+            const row = payrollSummary[name];
+            if ((row.hours || 0) <= 0 && (row.pay || 0) <= 0 && (row.commission || 0) <= 0) {
+                delete payrollSummary[name];
             }
         });
 
@@ -945,8 +1206,8 @@ window.loadAttendanceData = async function(force = false) {
                     const card = document.createElement('div');
                     card.style.cssText = 'background: white; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0; border-top: 4px solid #10b981; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);';
                     
-                    // Show "Mark as Paid" only for admins
-                    const payBtn = isAdmin ? `
+                    // Show "Mark as Paid" only for admins with salary to record
+                    const payBtn = (isAdmin && (data.pay || 0) > 0) ? `
                         <button
                             onclick="window.payEmployee('${safeName}', '${safeEmail}', ${data.pay.toFixed(2)})"
                             style="width: 100%; padding: 10px; background: linear-gradient(135deg, #059669, #10b981); color: white; border: none; border-radius: 8px; font-size: 0.8rem; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: opacity 0.2s;"
@@ -956,7 +1217,23 @@ window.loadAttendanceData = async function(force = false) {
                     ` : '';
 
                     const empRate = getAttendanceHourlyRate(data.email);
+                    const commission = parseFloat(data.commission) || 0;
+                    const combined = (parseFloat(data.pay) || 0) + commission;
+                    const money = (n) => `$${(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                     const rateLabel = isAdmin ? `<p style="margin: 0 0 10px; font-size: 0.75rem; color:#0369a1; font-weight:800;">$${empRate.toFixed(2)} / hour</p>` : `<p style="margin: 2px 0 10px; font-size: 0.7rem; color: #94a3b8;">${data.email || 'No email'}</p>`;
+                    const commissionBlock = isAdmin ? `
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 1px dashed #e2e8f0; padding-top: 10px; margin-bottom: 14px;">
+                            <div>
+                                <span style="display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Commission (Expenses)</span>
+                                <span style="font-size: 1.1rem; font-weight: 900; color: #7c3aed;">${money(commission)}</span>
+                            </div>
+                            <div>
+                                <span style="display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Salary + Commission</span>
+                                <span style="font-size: 1.1rem; font-weight: 900; color: #0f172a;">${money(combined)}</span>
+                            </div>
+                        </div>
+                        <p style="margin: -8px 0 12px; font-size: 0.65rem; color: #94a3b8; font-weight: 700;">Commission is already in Expenses. MARK AS PAID records salary only.</p>
+                    ` : '';
 
                     card.innerHTML = `
                         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
@@ -971,10 +1248,11 @@ window.loadAttendanceData = async function(force = false) {
                                 <span style="font-size: 1.2rem; font-weight: 900; color: #1e293b;">${data.hours.toFixed(2)}</span>
                             </div>
                             <div>
-                                <span style="display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Est. Payment</span>
-                                <span style="font-size: 1.2rem; font-weight: 900; color: #059669;">$${data.pay.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                <span style="display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Salary</span>
+                                <span style="font-size: 1.2rem; font-weight: 900; color: #059669;">${money(data.pay)}</span>
                             </div>
                         </div>
+                        ${commissionBlock}
                         ${payBtn}
                     `;
                     summaryEl.appendChild(card);
@@ -984,132 +1262,6 @@ window.loadAttendanceData = async function(force = false) {
             }
         }
 
-        // --- PAYROLL PAYMENT FUNCTION ---
-        window.payEmployee = async function(employeeName, employeeEmail, amount) {
-            const role = (window.currentUserRole || '').toLowerCase().trim();
-            if (role === 'student') {
-                alert("Students cannot register payments.");
-                return;
-            }
-            const today = new Date().toISOString().split('T')[0];
-            const startDate = document.getElementById('att-start-date')?.value || '';
-            const endDate = document.getElementById('att-end-date')?.value || '';
-            const periodLabel = (startDate && endDate) ? `${startDate} to ${endDate}` : today;
-
-            const confirmMsg = `Register salary payment of $${parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2 })} for ${employeeName}?\n\nThis will create an expense record in Expense Management.`;
-            if (!confirm(confirmMsg)) return;
-
-            // Show custom modal to select payment method
-            const paymentMethodResult = await new Promise((resolve) => {
-                const overlay = document.createElement('div');
-                overlay.style.position = 'fixed';
-                overlay.style.top = '0'; overlay.style.left = '0'; overlay.style.width = '100%'; overlay.style.height = '100%';
-                overlay.style.backgroundColor = 'rgba(0,0,0,0.5)';
-                overlay.style.display = 'flex'; overlay.style.justifyContent = 'center'; overlay.style.alignItems = 'center';
-                overlay.style.zIndex = '99999';
-
-                const modal = document.createElement('div');
-                modal.style.background = 'white'; modal.style.padding = '25px'; modal.style.borderRadius = '12px';
-                modal.style.textAlign = 'center'; modal.style.minWidth = '320px'; modal.style.boxShadow = '0 10px 25px rgba(0,0,0,0.2)';
-                
-                modal.innerHTML = `
-                    <h3 style="margin-top: 0; color: #1e293b; font-size: 1.2rem;">Select Payment Method</h3>
-                    <p style="font-size: 0.9rem; color: #64748b; margin-bottom: 20px;">Paying <b>$${parseFloat(amount).toFixed(2)}</b> to ${employeeName}</p>
-                    <div style="display: flex; flex-direction: column; gap: 12px;">
-                        <button id="pm-bank" style="padding: 12px; background: #3b82f6; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 1rem;">BANK / ONLINE</button>
-                        <button id="pm-cash" style="padding: 12px; background: #10b981; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 1rem;">CASH</button>
-                        <button id="pm-split" style="padding: 12px; background: #f59e0b; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 1rem;">SPLIT (Cash + Bank)</button>
-                        <button id="pm-cancel" style="padding: 12px; background: #ef4444; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 1rem; margin-top: 10px;">CANCEL</button>
-                    </div>
-                `;
-
-                overlay.appendChild(modal);
-                document.body.appendChild(overlay);
-
-                const cleanup = () => document.body.removeChild(overlay);
-
-                modal.querySelector('#pm-bank').onclick = () => { cleanup(); resolve({ method: 'bank' }); };
-                modal.querySelector('#pm-cash').onclick = () => { cleanup(); resolve({ method: 'cash' }); };
-                modal.querySelector('#pm-cancel').onclick = () => { cleanup(); resolve(null); };
-                
-                modal.querySelector('#pm-split').onclick = () => {
-                    const cashStr = prompt(`SPLIT PAYMENT: Total is $${parseFloat(amount).toFixed(2)}.\nHow much of this is paid in CASH?`);
-                    if (cashStr === null) return; // don't close modal if cancelled
-                    const cashAmt = parseFloat(cashStr);
-                    if (isNaN(cashAmt) || cashAmt <= 0 || cashAmt > amount) {
-                        alert('Invalid cash amount.');
-                        return;
-                    }
-                    cleanup();
-                    resolve({ method: 'split', cashAmount: cashAmt, bankAmount: amount - cashAmt });
-                };
-            });
-
-            if (!paymentMethodResult) return; // User cancelled
-
-            try {
-                // --- DUPLICATE CHECK ---
-                const baseNote = `Period: ${periodLabel} | Email: ${employeeEmail}`;
-                const { data: existing, error: checkError } = await window.db.from('expenses')
-                    .select('id')
-                    .eq('category', 'PAYROLL')
-                    .ilike('description', `Salary Payment%${employeeName}%`)
-                    .ilike('note', `%${baseNote}%`);
-
-                if (checkError) throw checkError;
-
-                if (existing && existing.length > 0) {
-                    alert(`ERROR: Ya existe un registro de pago para ${employeeName} en el periodo ${periodLabel} en el módulo de Gastos.\n\nNo se creará un duplicado.`);
-                    return;
-                }
-
-                const expenseObjs = [];
-                
-                if (paymentMethodResult.method === 'split') {
-                    if (paymentMethodResult.cashAmount > 0) {
-                        expenseObjs.push({
-                            date: today,
-                            category: 'PAYROLL',
-                            description: `Salary Payment (Cash) - ${employeeName}`,
-                            amount: paymentMethodResult.cashAmount,
-                            note: `${baseNote} | SPLIT`,
-                            profit_line: 'rpt_operating',
-                            payment_method: 'cash'
-                        });
-                    }
-                    if (paymentMethodResult.bankAmount > 0) {
-                        expenseObjs.push({
-                            date: today,
-                            category: 'PAYROLL',
-                            description: `Salary Payment (Bank) - ${employeeName}`,
-                            amount: paymentMethodResult.bankAmount,
-                            note: `${baseNote} | SPLIT`,
-                            profit_line: 'rpt_operating',
-                            payment_method: 'bank'
-                        });
-                    }
-                } else {
-                    expenseObjs.push({
-                        date: today,
-                        category: 'PAYROLL',
-                        description: `Salary Payment - ${employeeName}`,
-                        amount: parseFloat(amount),
-                        note: baseNote,
-                        profit_line: 'rpt_operating',
-                        payment_method: paymentMethodResult.method
-                    });
-                }
-
-                const { error } = await window.db.from('expenses').insert(expenseObjs);
-                if (error) throw error;
-
-                alert(`✅ Payment of $${parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2 })} registered for ${employeeName}.\n\nYou can find it in Expense Management.`);
-            } catch (err) {
-                console.error('Error registering salary payment:', err);
-                alert('Failed to register payment: ' + (err.message || JSON.stringify(err)));
-            }
-        };
-        
         // Render sorted by timestamp descending
         allSessions.sort((a, b) => b.timestamp - a.timestamp);
         
