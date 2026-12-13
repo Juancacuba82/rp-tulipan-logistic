@@ -592,9 +592,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
         function isInternalTeamCommissionPayee(payee) {
             const n = String(payee || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
             if (!n) return false;
-            if (n.includes('ISABELLA')) return true;
+            if (n.includes('ISABELLA') || n.includes('ISABELA')) return true;
             if (n.includes('BIANCA') || n.includes('BRENDA')) return true;
-            if (n.includes('JUAN') && (n.includes('CARLO') || n.includes('CATHALIA'))) return true;
+            if (n.includes('JUANCA') || (n.includes('JUAN') && (n.includes('CARLO') || n.includes('CATHALIA')))) return true;
             return false;
         }
 
@@ -785,31 +785,18 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             if (typeof db === 'undefined') return null;
             const hay = crmOrderPhoneHaystack();
             const keys = crmNationalPhoneKeys(hay);
-            const custSel = document.getElementById('in-customer-sel');
-            const custMan = document.getElementById('in-customer');
-            const name = ((custMan && custMan.style.display !== 'none') ? custMan.value : (custSel ? custSel.value : '') || '').trim();
+            // Strict: only exact 10-digit phone match. Never match by name (false commissions).
+            if (!keys.length) return null;
             try {
                 const { data, error } = await db.from('crm_sale_closes')
                     .select('id,agent_name,amount,customer_name,phone_digits,closed_at')
                     .is('applied_at', null)
+                    .not('phone_digits', 'is', null)
                     .order('closed_at', { ascending: false })
                     .limit(300);
                 if (error) throw error;
                 const rows = data || [];
-                if (keys.length) {
-                    const hit = rows.find((r) => crmNationalPhoneKeys(r.phone_digits).some((k) => keys.includes(k)));
-                    if (hit) return hit;
-                }
-                const n = name.toLowerCase();
-                const nameCands = crmOrderNameCandidates();
-                const nameHit = rows.find((r) => nameCands.some((c) => crmNamesLoose(r.customer_name, c)));
-                if (nameHit) return nameHit;
-                if (n && n !== '---') {
-                    return rows.find((r) => {
-                        const c = String(r.customer_name || '').trim().toLowerCase();
-                        return c && (c.includes(n) || n.includes(c));
-                    }) || null;
-                }
+                return rows.find((r) => crmNationalPhoneKeys(r.phone_digits).some((k) => keys.includes(k))) || null;
             } catch (err) {
                 console.warn('CRM sale close lookup:', err);
             }
@@ -1083,7 +1070,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         <div style="padding:20px 22px 8px;border-bottom:1px solid #e2e8f0;">
                             <h2 style="margin:0 0 6px;font-size:1.2rem;color:#0f172a;font-weight:800;">Review services on this order</h2>
                             <p style="margin:0;font-size:0.85rem;color:#475569;line-height:1.45;">Confirm what is checked. Missing fields are flagged below, but you can still save.</p>
-                            ${crmClose ? `<div style="margin-top:12px;padding:12px 14px;border-radius:12px;background:#1f4a3a;color:#f6efe4;font-weight:800;line-height:1.4;">CRM: ${esc(crmClose.agent_name)} closed this sale · $${Number(crmClose.amount) || 50} commission. Team commission (Bianca, Isabella, Juan) only comes from CRM. Manual commissions are for third parties. Expense is written when the order is Complete.</div>` : `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-weight:700;font-size:0.8rem;line-height:1.4;">Manual commission is for third parties only. Bianca, Isabella and Juan are paid only when the sale was closed in the CRM.</div>`}
+                            ${crmClose ? `<div style="margin-top:12px;padding:12px 14px;border-radius:12px;background:#1f4a3a;color:#f6efe4;font-weight:800;line-height:1.4;">CRM phone match: ${esc(crmClose.agent_name)} · $${Number(crmClose.amount) || 50}. Confirm YES or NO below before Complete. Team commissions only come from CRM; manual is for third parties.</div>` : `<div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-weight:700;font-size:0.8rem;line-height:1.4;">No CRM phone match. Manual commission is for third parties only. Bianca, Isabella and Juan are paid only when the sale was closed in the CRM with matching phone.</div>`}
                             <div id="osr-common-hint" style="display:none;margin-top:10px;font-size:0.75rem;font-weight:700;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;"></div>
                         </div>
                         <div style="padding:16px 22px;display:flex;flex-direction:column;gap:10px;">
@@ -1118,11 +1105,25 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const paintOneComm = (key) => {
                     const box = wrap.querySelector(`.osr-comm-box[data-key="${key}"]`);
                     if (!box) return;
-                    if (box.dataset.crmLocked === '1') return;
+                    const choice = commChoice[key];
+                    if (box.dataset.crmConfirm === '1') {
+                        const yesBtn = box.querySelector('.osr-crm-yes');
+                        const noBtn = box.querySelector('.osr-crm-no');
+                        if (yesBtn) {
+                            yesBtn.style.background = choice === 'yes' ? '#166534' : 'transparent';
+                            yesBtn.style.borderColor = choice === 'yes' ? '#86efac' : '#86efac';
+                            yesBtn.style.opacity = choice === 'no' ? '0.55' : '1';
+                        }
+                        if (noBtn) {
+                            noBtn.style.background = choice === 'no' ? '#7f1d1d' : 'transparent';
+                            noBtn.style.borderColor = '#fca5a5';
+                            noBtn.style.opacity = choice === 'yes' ? '0.55' : '1';
+                        }
+                        return;
+                    }
                     const yesBtn = box.querySelector('.osr-comm-yes');
                     const noBtn = box.querySelector('.osr-comm-no');
                     const fields = box.querySelector('.osr-comm-fields');
-                    const choice = commChoice[key];
                     if (yesBtn) {
                         yesBtn.style.background = choice === 'yes' ? '#dc2626' : 'transparent';
                         yesBtn.style.borderColor = choice === 'yes' ? '#dc2626' : '#fca5a5';
@@ -1147,18 +1148,34 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         commChoice[key] = 'no';
                     }
                     if (key === 'sales' && crmClose) {
-                        commChoice.sales = 'yes';
+                        commChoice.sales = '';
+                        const tel = String(crmClose.phone_digits || '').replace(/\D/g, '').slice(-10);
+                        const telLabel = tel.length === 10 ? `(${tel.slice(0, 3)}) ${tel.slice(3, 6)}-${tel.slice(6)}` : tel;
                         const box = document.createElement('div');
                         box.className = 'osr-comm-box';
                         box.dataset.key = 'sales';
-                        box.dataset.crmLocked = '1';
+                        box.dataset.crmConfirm = '1';
                         box.style.cssText = 'padding:16px;border-radius:14px;background:#1f4a3a;border:2px solid #86efac;color:#f6efe4;';
                         box.innerHTML = `
-                            <div style="font-size:1.05rem;font-weight:900;text-align:center;letter-spacing:0.02em;">CRM SALE — COMMISSION $50</div>
-                            <p style="margin:8px 0 0;font-size:0.85rem;text-align:center;font-weight:700;line-height:1.4;">Closed by <strong>${esc(crmClose.agent_name)}</strong>. This Sales commission is required and is created only when the order is Complete.</p>
+                            <div style="font-size:1.05rem;font-weight:900;text-align:center;letter-spacing:0.02em;">CRM SALE — $${esc(Number(crmClose.amount) || 50)}?</div>
+                            <p style="margin:8px 0 14px;font-size:0.85rem;text-align:center;font-weight:700;line-height:1.4;">Phone match: <strong>${esc(telLabel || '—')}</strong><br>Closed by <strong>${esc(crmClose.agent_name)}</strong> · ${esc(crmClose.customer_name || 'customer')}. Confirm to create the Sales commission when Complete. Reject leaves the CRM stamp unused.</p>
+                            <div style="display:flex;gap:10px;justify-content:center;">
+                                <button type="button" class="osr-crm-yes" style="flex:1;padding:12px;border-radius:10px;border:2px solid #86efac;background:#166534;color:#f6efe4;font-weight:900;cursor:pointer;">YES — APPLY</button>
+                                <button type="button" class="osr-crm-no" style="flex:1;padding:12px;border-radius:10px;border:2px solid #fca5a5;background:transparent;color:#fecaca;font-weight:900;cursor:pointer;">NO — SKIP</button>
+                            </div>
                             <input type="hidden" class="osr-comm-amount" value="${esc(Number(crmClose.amount) || 50)}">
                             <input type="hidden" class="osr-comm-payee" value="${esc(crmClose.agent_name || '')}">
                             <input type="hidden" name="osr-comm-pm-sales" value="cash">`;
+                        box.querySelector('.osr-crm-yes')?.addEventListener('click', () => {
+                            commChoice.sales = 'yes';
+                            if (errEl) errEl.style.display = 'none';
+                            paintOneComm('sales');
+                        });
+                        box.querySelector('.osr-crm-no')?.addEventListener('click', () => {
+                            commChoice.sales = 'no';
+                            if (errEl) errEl.style.display = 'none';
+                            paintOneComm('sales');
+                        });
                         return box;
                     }
                     const box = document.createElement('div');
@@ -1384,13 +1401,27 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     for (const key of Object.keys(ORDER_SERVICE_COMMISSION)) {
                         if (key === 'sales' && crmClose) {
                             const box = wrap.querySelector(`.osr-comm-box[data-key="sales"]`);
-                            commissions.sales = {
-                                has: true,
-                                amount: box?.querySelector('.osr-comm-amount')?.value || crmClose.amount || 50,
-                                payee: box?.querySelector('.osr-comm-payee')?.value || crmClose.agent_name || '',
-                                paymentMethod: 'cash',
-                                fromCrm: true
-                            };
+                            const choice = commChoice.sales;
+                            if (choice !== 'yes' && choice !== 'no') {
+                                if (errEl) {
+                                    errEl.textContent = 'Confirm YES or NO for the CRM Sales commission (phone match).';
+                                    errEl.style.display = 'block';
+                                }
+                                box?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                return;
+                            }
+                            if (choice === 'yes') {
+                                commissions.sales = {
+                                    has: true,
+                                    amount: box?.querySelector('.osr-comm-amount')?.value || crmClose.amount || 50,
+                                    payee: box?.querySelector('.osr-comm-payee')?.value || crmClose.agent_name || '',
+                                    paymentMethod: 'cash',
+                                    fromCrm: true
+                                };
+                            } else {
+                                commissions.sales = { has: false };
+                                window._pendingCrmSaleClose = null;
+                            }
                             continue;
                         }
                         if (!checked(key)) {
@@ -2297,7 +2328,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                         && Object.keys(window._pendingOrderCommissions).length
                         && (completingNow || (wasFinalizedEarly && isFinalizedEarly));
                     if (shouldWriteCommissionExpenses) {
-                        if (pendingCrm) {
+                        const acceptedCrm = !!(pendingCrm && window._pendingOrderCommissions?.sales?.has && window._pendingOrderCommissions?.sales?.fromCrm);
+                        if (acceptedCrm) {
                             window._pendingOrderCommissions.sales = {
                                 has: true,
                                 amount: pendingCrm.amount || 50,
@@ -2306,14 +2338,14 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                                 fromCrm: true
                             };
                         }
-                        const commsToWrite = sanitizeOrderCommissions(window._pendingOrderCommissions, !!pendingCrm);
+                        const commsToWrite = sanitizeOrderCommissions(window._pendingOrderCommissions, acceptedCrm);
                         await syncOrderServiceCommissions({
                             tripId: finalTripId,
                             orderNo: document.getElementById('in-order')?.value || '---',
                             date: document.getElementById('in-date')?.value || new Date().toISOString().split('T')[0],
                             commissions: commsToWrite
                         });
-                        if (pendingCrm?.id && !pendingCrm.applied_at && commsToWrite.sales?.has) {
+                        if (acceptedCrm && pendingCrm?.id && !pendingCrm.applied_at && commsToWrite.sales?.has) {
                             await db.from('crm_sale_closes').update({
                                 applied_at: new Date().toISOString(),
                                 trip_id: String(finalTripId)
