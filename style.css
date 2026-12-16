@@ -684,9 +684,182 @@ main {
     flex-shrink: 0;
     max-height: none;
     overflow: visible;
-    padding: 12px 16px !important;
+    padding: 10px 12px !important;
     margin-top: 0 !important;
-    margin-bottom: 10px !important;
+    margin-bottom: 8px !important;
+}
+
+.cal-filter-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    width: 100%;
+}
+
+.cal-filter-search-group {
+    flex: 1 1 240px;
+    min-width: 220px;
+}
+
+.cal-filter-toolbar .calendar-date-filter {
+    position: relative;
+    z-index: 1;
+}
+
+.cal-filter-toolbar .calendar-date-wrap {
+    position: relative;
+    overflow: hidden;
+}
+
+.cal-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 45px;
+    padding: 0 15px;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    position: relative;
+    z-index: 3;
+    margin-bottom: 0;
+}
+
+.cal-chip input {
+    margin: 0;
+}
+
+.cal-chip-blue { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.cal-chip-red { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.cal-chip-purple { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+
+.cal-comm-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 45px;
+    padding: 4px 12px;
+}
+
+.cal-comm-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.cal-comm-select {
+    height: 28px;
+    border: 1px solid #ddd6fe;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 0.72rem;
+    max-width: 150px;
+}
+
+.cal-more-btn {
+    height: 45px;
+    padding: 0 16px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #fff;
+    color: #334155;
+    font-weight: 700;
+    font-size: 0.78rem;
+    cursor: pointer;
+    white-space: nowrap;
+    position: relative;
+    z-index: 3;
+}
+
+.cal-more-btn.is-open {
+    background: #1e293b;
+    color: #fff;
+    border-color: #1e293b;
+}
+
+.cal-filters-compact .calendar-action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.cal-filters-compact .calendar-action-buttons .btn-reset-modern,
+.cal-filters-compact .calendar-action-buttons .btn-module-refresh {
+    height: 45px !important;
+    padding: 0 16px !important;
+    font-size: 0.75rem !important;
+    margin-top: 0;
+}
+
+.cal-active-chips {
+    display: none;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+}
+
+.cal-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #0f172a;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.cal-filter-chip i {
+    font-size: 0.65rem;
+    color: #64748b;
+}
+
+.cal-more-filters {
+    width: 100%;
+    padding-top: 14px;
+    margin-top: 6px;
+    border-top: 1px dashed #e2e8f0;
+}
+
+.cal-more-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+}
+
+.cal-more-grid .attendance-input-group {
+    min-width: 0;
+}
+
+.cal-more-grid .attendance-field-with-icon .form-input,
+.cal-more-grid .attendance-field-with-icon .form-select {
+    width: 100%;
+}
+
+@media (max-width: 1280px) {
+    .cal-more-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 900px) {
+    .cal-more-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 @media (max-height: 900px) {
@@ -709,11 +882,10 @@ main {
     }
 
     #calendar-filters-panel {
-        flex-shrink: 1 !important;
-        min-height: 0;
-        max-height: 26vh;
-        overflow-y: auto;
-        padding: 8px 12px !important;
+        flex-shrink: 0 !important;
+        max-height: none;
+        overflow: visible;
+        padding: 8px 10px !important;
         margin-bottom: 6px !important;
     }
 }

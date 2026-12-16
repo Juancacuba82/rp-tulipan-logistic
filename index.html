@@ -530,25 +530,105 @@
             z-index: 40000;
             display: none;
             max-height: calc(100dvh - 16px);
-            overflow-y: auto;
-            overflow-x: hidden;
+            overflow: hidden;
             overscroll-behavior: contain;
             background: #334155;
             color: #fff;
             border-radius: 10px;
             box-shadow: 0 18px 40px rgba(15, 23, 42, 0.45);
-            padding: 6px 0;
-            min-width: 280px;
+            padding: 0;
+            min-width: 380px;
         }
-
+        #in-release-menu .rel-pick-chrome {
+            display: flex;
+            flex-direction: column;
+            max-height: inherit;
+            height: 100%;
+        }
+        #in-release-menu .rel-pick-filters {
+            display: flex;
+            gap: 6px;
+            padding: 8px 10px;
+            background: #1e293b;
+            flex-shrink: 0;
+        }
+        #in-release-menu .rel-pick-filters button {
+            border: 1px solid #475569;
+            background: #334155;
+            color: #e2e8f0;
+            border-radius: 999px;
+            padding: 4px 10px;
+            font-size: 0.68rem;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        #in-release-menu .rel-pick-filters button.active {
+            background: #fff;
+            color: #0f172a;
+            border-color: #fff;
+        }
+        #in-release-menu .rel-pick-list {
+            overflow-y: auto;
+            overflow-x: hidden;
+            flex: 1 1 auto;
+            padding: 6px 0;
+        }
         #in-release-menu .rel-pick-item {
             display: flex;
-            align-items: center;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
             padding: 8px 12px;
             font-size: 0.78rem;
             font-weight: 800;
             cursor: pointer;
+            white-space: normal;
+        }
+        #in-release-menu .rel-pick-item .rel-pick-top {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+        }
+        #in-release-menu .rel-pick-item .rel-pick-no {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        #in-release-menu .rel-pick-badge {
+            display: inline-flex;
+            align-items: center;
+            height: 18px;
+            padding: 0 7px;
+            border-radius: 999px;
+            font-size: 0.62rem;
+            letter-spacing: 0.04em;
+            flex-shrink: 0;
+        }
+        #in-release-menu .rel-pick-badge.new { background: #166534; color: #dcfce7; }
+        #in-release-menu .rel-pick-badge.used { background: #1d4ed8; color: #dbeafe; }
+        #in-release-menu .rel-pick-item .rel-pick-sub {
+            font-size: 0.68rem;
+            font-weight: 700;
+            opacity: 0.9;
             white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
+        }
+        .rel-meta-lock-hint {
+            display: none;
+            margin-left: auto;
+            font-size: 0.62rem;
+            font-weight: 800;
+            color: #0f766e;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+        }
+        .trip-release-card.rel-meta-locked .rel-meta-lock-hint { display: inline; }
+        .trip-release-card.rel-meta-locked .trip-select {
+            opacity: 0.85;
+            cursor: not-allowed;
+            background: #f1f5f9;
         }
 
         #in-release-menu .rel-pick-item.ok {
@@ -2128,6 +2208,7 @@
                             <div class="trip-release-card-head">
                                 <i class="fas fa-layer-group" aria-hidden="true"></i>
                                 <span>Release type &amp; condition</span>
+                                <span id="rel-meta-lock-hint" class="rel-meta-lock-hint">From selected release</span>
                             </div>
                             <div class="trip-release-grid">
                                 <div class="trip-release-cell">
@@ -2745,13 +2826,128 @@
                         </div>
                     </div>
 
-                    <!-- MODERN ADVANCED FILTER PANEL -->
-                    <div id="calendar-filters-panel" class="attendance-toolbar-modern" style="margin-top: -15px; padding: 25px;">
-                        <div id="calendar-filters-wrapper" class="attendance-filters-wrapper" style="width: 100%; gap: 15px;">
+                    <!-- COMPACT FILTER BAR -->
+                    <div id="calendar-filters-panel" class="attendance-toolbar-modern cal-filters-compact">
+                        <div id="calendar-filters-wrapper" class="attendance-filters-wrapper" style="width: 100%; gap: 8px; align-items: stretch;">
 
-                            <!-- UNIFIED GRID FILTERS -->
-                            <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; width: 100%;">
-                                <!-- COLUMN 1 -->
+                            <div class="cal-filter-toolbar">
+                                <div class="attendance-input-group cal-filter-search-group">
+                                    <label><i class="fas fa-search"></i> SEARCH</label>
+                                    <div class="attendance-field-with-icon">
+                                        <i class="fas fa-search"></i>
+                                        <input type="text" id="f-quick-search" class="form-input"
+                                            placeholder="Cont, order, booking, release or phone"
+                                            oninput="applyAdvancedFiltersDebounced()" style="width: 100%; min-width: 220px;">
+                                    </div>
+                                </div>
+                                <div class="attendance-input-group">
+                                    <label><i class="fas fa-info-circle"></i> STATUS</label>
+                                    <div class="attendance-field-with-icon">
+                                        <i class="fas fa-tasks"></i>
+                                        <select id="f-status" class="form-select"
+                                            onchange="applyAdvancedFiltersDebounced()"
+                                            style="width: 150px; font-weight: 700;">
+                                            <option value="">All</option>
+                                            <option value="PENDING_PAYMENT" selected>Pending</option>
+                                            <option value="COMPLETE">Complete</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="attendance-input-group calendar-date-filter"
+                                    onclick="event.stopPropagation(); openCalendarDatePicker('f-from-date')">
+                                    <label><i class="far fa-calendar-alt"></i> FROM DATE</label>
+                                    <div class="attendance-field-with-icon calendar-date-wrap">
+                                        <i class="fas fa-calendar-day"></i>
+                                        <input type="text" id="f-from-date-display" class="form-input"
+                                            placeholder="mm/dd/yyyy" readonly tabindex="-1"
+                                            style="width: 150px; cursor: pointer;">
+                                        <input type="date" id="f-from-date" class="calendar-date-native" lang="en-US"
+                                            onchange="syncCalendarDateDisplay('f-from-date'); if(window.loadTableDataDebounced) window.loadTableDataDebounced(); else if(window.loadTableData) window.loadTableData()">
+                                    </div>
+                                </div>
+                                <div class="attendance-input-group calendar-date-filter"
+                                    onclick="event.stopPropagation(); openCalendarDatePicker('f-to-date')">
+                                    <label><i class="far fa-calendar-check"></i> TO DATE</label>
+                                    <div class="attendance-field-with-icon calendar-date-wrap">
+                                        <i class="fas fa-calendar-check"></i>
+                                        <input type="text" id="f-to-date-display" class="form-input"
+                                            placeholder="mm/dd/yyyy" readonly tabindex="-1"
+                                            style="width: 150px; cursor: pointer;">
+                                        <input type="date" id="f-to-date" class="calendar-date-native" lang="en-US"
+                                            onchange="syncCalendarDateDisplay('f-to-date'); if(window.loadTableDataDebounced) window.loadTableDataDebounced(); else if(window.loadTableData) window.loadTableData()">
+                                    </div>
+                                </div>
+                                <label class="cal-chip cal-chip-blue" for="f-transferred">
+                                    <input type="checkbox" id="f-transferred" onchange="applyAdvancedFiltersDebounced()">
+                                    CALLS
+                                </label>
+                                <label class="cal-chip cal-chip-red" for="f-past-due">
+                                    <input type="checkbox" id="f-past-due" onchange="applyAdvancedFiltersDebounced()">
+                                    PAST DUE
+                                </label>
+                                <div class="cal-chip cal-chip-purple cal-comm-group">
+                                    <label for="f-commission" class="cal-comm-check">
+                                        <input type="checkbox" id="f-commission"
+                                            onchange="if(window.syncCalendarCommissionFilterUi) window.syncCalendarCommissionFilterUi(); applyAdvancedFiltersDebounced()">
+                                        COMMISSION
+                                    </label>
+                                    <span id="f-commission-kind-wrap" class="cal-comm-extra" style="display:none;">
+                                        <select id="f-commission-kind" class="cal-comm-select"
+                                            onchange="if(window.syncCalendarCommissionFilterUi) window.syncCalendarCommissionFilterUi(); applyAdvancedFiltersDebounced()">
+                                            <option value="all">All</option>
+                                            <option value="team">Team</option>
+                                            <option value="third">Third party</option>
+                                        </select>
+                                    </span>
+                                    <span id="f-commission-payee-wrap" class="cal-comm-extra" style="display:none;">
+                                        <select id="f-commission-payee" class="cal-comm-select"
+                                            onchange="applyAdvancedFiltersDebounced()">
+                                            <option value="">All third parties</option>
+                                        </select>
+                                    </span>
+                                </div>
+                                <button type="button" id="btn-calendar-more-filters" class="cal-more-btn" onclick="event.stopPropagation(); window.toggleCalendarMoreFilters()">
+                                    <i class="fas fa-sliders-h"></i> More filters
+                                </button>
+                                <div class="calendar-action-buttons">
+                                        <button type="button" id="btn-refresh-calendar" class="btn-module-refresh" style="height:45px;" onclick="window.refreshCalendarModule()" title="Refresh Calendar from database">
+                                            <i class="fas fa-sync-alt"></i> Refresh
+                                        </button>
+                                        <span id="calendar-sync-label" class="calendar-sync-label" title="Last time this screen synced with the database"></span>
+                                        <button onclick="deleteSelectedOrders()" id="btn-delete-selected"
+                                            class="btn-reset-modern"
+                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #ef4444, #b91c1c); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: none; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(239,68,68,0.3); transition: all 0.2s;">
+                                            <i class="fas fa-trash"></i> DELETE SELECTED
+                                        </button>
+                                        <button onclick="openNearbyTrucksModal()" id="btn-find-nearby-trucks"
+                                            class="btn-reset-modern"
+                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #1e40af, #3b82f6); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(59,130,246,0.3); transition: all 0.2s;">
+                                            <i class="fas fa-map-marker-alt"></i> FIND NEARBY TRUCKS
+                                        </button>
+                                        <button type="button" onclick="openDriversNearToday()" id="btn-drivers-near-today"
+                                            class="btn-reset-modern"
+                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #0f766e, #14b8a6); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(20,184,166,0.3); transition: all 0.2s;">
+                                            <i class="fas fa-user-check"></i> DRIVERS NEARBY
+                                        </button>
+                                        <button onclick="resetAdvancedFilters()" class="btn-reset-modern"
+                                            style="margin-top: 0; padding: 0 25px; height: 45px;">
+                                            <i class="fas fa-undo"></i> Clear All Filters
+                                        </button>
+                                        <button onclick="openCalendarPdfModal()" class="btn-reset-modern"
+                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #f59e0b, #d97706); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(245,158,11,0.3); transition: all 0.2s;">
+                                            <i class="fas fa-file-pdf"></i> Download PDF
+                                        </button>
+                                        <button onclick="toggleCalendarSidebar()" class="btn-reset-modern"
+                                            style="margin-top: 0; padding: 0 14px; height: 38px; background: #334155; color: white; border: none; border-radius: 10px; box-shadow: 0 4px 12px rgba(51,65,85,0.3); transition: all 0.2s;">
+                                            <i class="fas fa-expand"></i> Full Screen
+                                        </button>
+                                    </div>
+                            </div>
+
+                            <div id="calendar-active-chips" class="cal-active-chips"></div>
+
+                            <div id="calendar-more-filters" class="cal-more-filters" hidden>
+                                <div class="cal-more-grid">
                                 <div class="attendance-input-group">
                                     <label><i class="fas fa-search"></i> N. CONT</label>
                                     <div class="attendance-field-with-icon">
@@ -2803,7 +2999,6 @@
                                         </select>
                                     </div>
                                 </div>
-                                <!-- COLUMN 2 -->
                                 <div class="attendance-input-group">
                                     <label><i class="fas fa-expand"></i> SIZE</label>
                                     <div class="attendance-field-with-icon">
@@ -2877,21 +3072,6 @@
                                         </select>
                                     </div>
                                 </div>
-
-                                <!-- COLUMN 3 -->
-                                <div class="attendance-input-group">
-                                    <label><i class="fas fa-info-circle"></i> STATUS</label>
-                                    <div class="attendance-field-with-icon">
-                                        <i class="fas fa-tasks"></i>
-                                        <select id="f-status" class="form-select"
-                                            onchange="applyAdvancedFiltersDebounced()"
-                                            style="width: 100%; font-weight: 700;">
-                                            <option value="">All</option>
-                                            <option value="PENDING_PAYMENT" selected>Pending</option>
-                                            <option value="COMPLETE">Complete</option>
-                                        </select>
-                                    </div>
-                                </div>
                                 <div class="attendance-input-group">
                                     <label><i class="fas fa-money-bill-wave"></i> PAYMENT</label>
                                     <div class="attendance-field-with-icon">
@@ -2921,30 +3101,6 @@
                                         </select>
                                     </div>
                                 </div>
-                                <div class="attendance-input-group calendar-date-filter"
-                                    onclick="openCalendarDatePicker('f-from-date')">
-                                    <label><i class="far fa-calendar-alt"></i> FROM DATE</label>
-                                    <div class="attendance-field-with-icon calendar-date-wrap">
-                                        <i class="fas fa-calendar-day"></i>
-                                        <input type="text" id="f-from-date-display" class="form-input"
-                                            placeholder="mm/dd/yyyy" readonly tabindex="-1"
-                                            style="width: 100%; cursor: pointer;">
-                                        <input type="date" id="f-from-date" class="calendar-date-native" lang="en-US"
-                                            onchange="syncCalendarDateDisplay('f-from-date'); if(window.loadTableDataDebounced) window.loadTableDataDebounced(); else if(window.loadTableData) window.loadTableData()">
-                                    </div>
-                                </div>
-                                <div class="attendance-input-group calendar-date-filter"
-                                    onclick="openCalendarDatePicker('f-to-date')">
-                                    <label><i class="far fa-calendar-check"></i> TO DATE</label>
-                                    <div class="attendance-field-with-icon calendar-date-wrap">
-                                        <i class="fas fa-calendar-check"></i>
-                                        <input type="text" id="f-to-date-display" class="form-input"
-                                            placeholder="mm/dd/yyyy" readonly tabindex="-1"
-                                            style="width: 100%; cursor: pointer;">
-                                        <input type="date" id="f-to-date" class="calendar-date-native" lang="en-US"
-                                            onchange="syncCalendarDateDisplay('f-to-date'); if(window.loadTableDataDebounced) window.loadTableDataDebounced(); else if(window.loadTableData) window.loadTableData()">
-                                    </div>
-                                </div>
                                 <div class="attendance-input-group">
                                     <label><i class="fas fa-map-marker-alt"></i> PICK UP ADDRESS</label>
                                     <div class="attendance-field-with-icon">
@@ -2965,65 +3121,6 @@
                                         </select>
                                     </div>
                                 </div>
-
-                                <!-- ACTION ROW (Full Width) -->
-                                <div
-                                    style="grid-column: span 5; display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-top: 5px; border-top: 1px dashed #e2e8f0; padding-top: 15px;">
-                                    <div style="display: flex; gap: 15px;">
-                                        <div
-                                            style="display: flex; align-items: center; gap: 10px; background: #eff6ff; padding: 0 15px; border-radius: 10px; border: 1px dashed #3b82f6; height: 45px;">
-                                            <input type="checkbox" id="f-transferred"
-                                                onchange="applyAdvancedFiltersDebounced()"
-                                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #1e40af;">
-                                            <label for="f-transferred"
-                                                style="margin: 0; font-size: 0.75rem; color: #1e40af; font-weight: 800; cursor:pointer;">CALLS
-                                                TRANSFER</label>
-                                        </div>
-
-                                        <div
-                                            style="display: flex; align-items: center; gap: 10px; background: #fef2f2; padding: 0 15px; border-radius: 10px; border: 1px dashed #f43f5e; height: 45px;">
-                                            <input type="checkbox" id="f-past-due"
-                                                onchange="applyAdvancedFiltersDebounced()"
-                                                style="width: 20px; height: 20px; cursor: pointer; accent-color: #b91c1c;">
-                                            <label for="f-past-due"
-                                                style="margin: 0; font-size: 0.75rem; color: #b91c1c; font-weight: 800; cursor:pointer;">PAST
-                                                DUE</label>
-                                        </div>
-                                    </div>
-
-                                    <div style="display: flex; gap: 10px; align-items: center;">
-                                        <button type="button" id="btn-refresh-calendar" class="btn-module-refresh" style="height:45px;" onclick="window.refreshCalendarModule()" title="Refresh Calendar from database">
-                                            <i class="fas fa-sync-alt"></i> Refresh
-                                        </button>
-                                        <span id="calendar-sync-label" class="calendar-sync-label" title="Last time this screen synced with the database"></span>
-                                        <button onclick="deleteSelectedOrders()" id="btn-delete-selected"
-                                            class="btn-reset-modern"
-                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #ef4444, #b91c1c); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: none; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(239,68,68,0.3); transition: all 0.2s;">
-                                            <i class="fas fa-trash"></i> DELETE SELECTED
-                                        </button>
-                                        <button onclick="openNearbyTrucksModal()" id="btn-find-nearby-trucks"
-                                            class="btn-reset-modern"
-                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #1e40af, #3b82f6); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(59,130,246,0.3); transition: all 0.2s;">
-                                            <i class="fas fa-map-marker-alt"></i> FIND NEARBY TRUCKS
-                                        </button>
-                                        <button type="button" onclick="openDriversNearToday()" id="btn-drivers-near-today"
-                                            class="btn-reset-modern"
-                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #0f766e, #14b8a6); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(20,184,166,0.3); transition: all 0.2s;">
-                                            <i class="fas fa-user-check"></i> DRIVERS NEARBY
-                                        </button>
-                                        <button onclick="resetAdvancedFilters()" class="btn-reset-modern"
-                                            style="margin-top: 0; padding: 0 25px; height: 45px;">
-                                            <i class="fas fa-undo"></i> Clear All Filters
-                                        </button>
-                                        <button onclick="openCalendarPdfModal()" class="btn-reset-modern"
-                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: linear-gradient(135deg, #f59e0b, #d97706); color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 0.75rem; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(245,158,11,0.3); transition: all 0.2s;">
-                                            <i class="fas fa-file-pdf"></i> Download PDF
-                                        </button>
-                                        <button onclick="toggleCalendarSidebar()" class="btn-reset-modern"
-                                            style="margin-top: 0; padding: 0 20px; height: 45px; background: #334155; color: white; border: none; border-radius: 10px; box-shadow: 0 4px 12px rgba(51,65,85,0.3); transition: all 0.2s;">
-                                            <i class="fas fa-expand"></i> Full Screen
-                                        </button>
-                                    </div>
                                 </div>
                             </div>
 
@@ -3035,6 +3132,86 @@
                         <style>
                             .calendar-sync-label { font-size: 0.7rem; font-weight: 700; color: #64748b; white-space: nowrap; }
                             .calendar-sync-label.stale { color: #b45309; }
+                            .calendar-action-row {
+                                grid-column: 1 / -1;
+                                display: flex;
+                                flex-wrap: wrap;
+                                align-items: flex-start;
+                                justify-content: space-between;
+                                gap: 12px;
+                                margin-top: 5px;
+                                border-top: 1px dashed #e2e8f0;
+                                padding-top: 14px;
+                            }
+                            .calendar-action-filters {
+                                display: flex;
+                                flex-wrap: wrap;
+                                align-items: stretch;
+                                gap: 8px;
+                                flex: 1 1 360px;
+                                min-width: 0;
+                            }
+                            .calendar-action-buttons {
+                                display: flex;
+                                flex-wrap: wrap;
+                                align-items: center;
+                                justify-content: flex-end;
+                                gap: 6px;
+                                flex: 1 1 auto;
+                                min-width: 0;
+                            }
+                            .cal-chip {
+                                display: inline-flex;
+                                align-items: center;
+                                gap: 6px;
+                                height: 45px;
+                                min-height: 45px;
+                                padding: 0 15px;
+                                border-radius: 10px;
+                                font-size: 0.72rem;
+                                font-weight: 800;
+                                cursor: pointer;
+                                margin: 0;
+                                white-space: nowrap;
+                            }
+                            .cal-chip input[type="checkbox"] {
+                                width: 16px;
+                                height: 16px;
+                                cursor: pointer;
+                                flex-shrink: 0;
+                            }
+                            .cal-chip-blue { background: #eff6ff; border: 1px solid #93c5fd; color: #1e40af; }
+                            .cal-chip-red { background: #fef2f2; border: 1px solid #fca5a5; color: #b91c1c; }
+                            .cal-chip-purple { background: #f5f3ff; border: 1px solid #c4b5fd; color: #5b21b6; }
+                            .cal-comm-group {
+                                flex-wrap: wrap;
+                                cursor: default;
+                                max-width: 100%;
+                                white-space: normal;
+                            }
+                            .cal-comm-check {
+                                display: inline-flex;
+                                align-items: center;
+                                gap: 8px;
+                                cursor: pointer;
+                                margin: 0;
+                                font-weight: 800;
+                                color: inherit;
+                            }
+                            .cal-comm-extra { display: inline-flex; align-items: center; }
+                            .cal-comm-select {
+                                height: 30px;
+                                min-width: 118px;
+                                max-width: 180px;
+                                padding: 0 8px;
+                                border: 1px solid #ddd6fe;
+                                border-radius: 8px;
+                                background: #fff;
+                                color: #5b21b6;
+                                font-weight: 800;
+                                font-size: 0.72rem;
+                            }
+                            #f-commission-payee { min-width: 140px; max-width: 200px; }
                             .calendar-status-banner { align-items: center; gap: 10px; margin: 0 0 8px 0; padding: 10px 14px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; }
                             .calendar-status-banner.loading { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
                             .calendar-status-banner.error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
@@ -8739,6 +8916,10 @@
                 }
             },
             seller: { id: 'f-seller-cal', get: (row) => (typeof window.tripCreatorEmail === 'function' ? window.tripCreatorEmail(row) : String(row[60] || row[61] || '').trim()) },
+            commissionPayee: {
+                id: 'f-commission-payee',
+                get: (row) => calendarOrderCommissionPeople(row).filter(p => !p.team).map(p => p.name)
+            },
             pickup: { id: 'f-pickup-cal', get: (row) => (row[7] || '').toString().trim() },
             delivery: { id: 'f-delivery-cal', get: (row) => (row[8] || '').toString().trim() },
             zeller: {
@@ -8773,6 +8954,166 @@
             return String(hay || '').toLowerCase().includes(n);
         }
 
+        function calendarIsTeamCommissionPayee(payee) {
+            const n = String(payee || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            if (!n) return false;
+            if (n.includes('ISABELLA') || n.includes('ISABELA')) return true;
+            if (n.includes('BIANCA') || n.includes('BRENDA')) return true;
+            if (n.includes('JUANCA') || (n.includes('JUAN') && (n.includes('CARLO') || n.includes('CATHALIA')))) return true;
+            return false;
+        }
+
+        function calendarNoteHasCommission(note) {
+            const draft = (typeof window.parseCommMeta === 'function') ? window.parseCommMeta(note) : {};
+            return Object.keys(draft || {}).some((key) => draft[key] && draft[key].has);
+        }
+
+        function calendarCommissionPayeeFromExpense(description, note) {
+            const parts = String(description || '').split('—').map(s => s.trim()).filter(Boolean);
+            const payee = parts.length >= 4 ? parts.slice(3).join(' — ') : '';
+            const fromCrm = /\/\s*crm\b/i.test(String(note || '')) || /\bCRM\b/i.test(String(note || ''));
+            const name = payee || (fromCrm ? 'CRM' : '');
+            const team = fromCrm || calendarIsTeamCommissionPayee(name);
+            return { name: name || 'Commission', team, fromCrm };
+        }
+
+        function calendarOrderCommissionPeople(rowData) {
+            const out = [];
+            const seen = new Set();
+            const add = (person) => {
+                if (!person || !person.name) return;
+                const key = String(person.name).trim().toLowerCase();
+                if (!key || seen.has(key)) return;
+                seen.add(key);
+                out.push({ name: String(person.name).trim(), team: !!person.team, fromCrm: !!person.fromCrm });
+            };
+            const draft = (typeof window.parseCommMeta === 'function') ? window.parseCommMeta(rowData && rowData[25]) : {};
+            Object.keys(draft || {}).forEach((key) => {
+                const c = draft[key];
+                if (!c || !c.has) return;
+                const fromCrm = !!c.fromCrm;
+                const name = (c.payee || '').toString().trim() || (fromCrm ? 'CRM' : '');
+                if (!name) return;
+                add({ name, team: fromCrm || calendarIsTeamCommissionPayee(name), fromCrm });
+            });
+            const tripId = rowData && rowData[0] != null ? String(rowData[0]) : '';
+            const fromExp = (window._calendarCommissionExpenseByTrip && tripId)
+                ? window._calendarCommissionExpenseByTrip[tripId]
+                : null;
+            (fromExp || []).forEach(add);
+            if (!fromExp && tripId) {
+                (window.currentExpenses || []).forEach((row) => {
+                    if (String(row[1] || '').toUpperCase() !== 'COMMISSION') return;
+                    if (calendarTripIdFromCommissionExpense(row[4], row[2]) !== tripId) return;
+                    add(calendarCommissionPayeeFromExpense(row[2], row[4]));
+                });
+            }
+            return out;
+        }
+
+        function calendarTripIdFromCommissionExpense(note, description) {
+            const text = `${note || ''} ${description || ''}`;
+            const uuid = text.match(/trip\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+            if (uuid) return uuid[1];
+            const loose = text.match(/trip\s+([^\s/)]+)/i);
+            return loose ? loose[1] : '';
+        }
+
+        function calendarCommissionExpenseTripIds() {
+            const ids = new Set(window._calendarCommissionExpenseTripIds || []);
+            (window.currentExpenses || []).forEach((row) => {
+                if (String(row[1] || '').toUpperCase() !== 'COMMISSION') return;
+                const tripId = calendarTripIdFromCommissionExpense(row[4], row[2]);
+                if (tripId) ids.add(String(tripId));
+            });
+            return ids;
+        }
+
+        function calendarOrderHasCommission(rowData) {
+            if (calendarNoteHasCommission(rowData && rowData[25])) return true;
+            const tripId = rowData && rowData[0] != null ? String(rowData[0]) : '';
+            if (!tripId) return false;
+            return calendarCommissionExpenseTripIds().has(tripId);
+        }
+
+        function calendarOrderMatchesCommissionFilter(rowData, filters) {
+            if (!calendarOrderHasCommission(rowData)) return false;
+            const kind = (filters && filters.commissionKind) || 'all';
+            if (!kind || kind === 'all') return true;
+            const people = calendarOrderCommissionPeople(rowData);
+            if (kind === 'team') return people.some(p => p.team);
+            if (kind === 'third') return people.some(p => !p.team);
+            return true;
+        }
+
+        function calendarOrderMatchesCommissionPayee(rowData, filters) {
+            if (!filters || !filters.commissionOnly) return true;
+            if ((filters.commissionKind || 'all') !== 'third') return true;
+            const payee = String(filters.commissionPayee || '').trim();
+            if (!payee) return true;
+            return calendarOrderCommissionPeople(rowData).some(p => !p.team && calendarEqi(p.name, payee));
+        }
+
+        function syncCalendarCommissionFilterUi() {
+            const on = !!document.getElementById('f-commission')?.checked;
+            const kind = document.getElementById('f-commission-kind')?.value || 'all';
+            const kindWrap = document.getElementById('f-commission-kind-wrap');
+            const payeeWrap = document.getElementById('f-commission-payee-wrap');
+            if (kindWrap) kindWrap.style.display = on ? 'inline-flex' : 'none';
+            if (payeeWrap) payeeWrap.style.display = (on && kind === 'third') ? 'inline-flex' : 'none';
+            if (!on) {
+                const kindSel = document.getElementById('f-commission-kind');
+                const payeeSel = document.getElementById('f-commission-payee');
+                if (kindSel) kindSel.value = 'all';
+                if (payeeSel) payeeSel.value = '';
+            }
+        }
+        window.syncCalendarCommissionFilterUi = syncCalendarCommissionFilterUi;
+
+        function applyCalendarCommissionRowView(tr, rowData, filters) {
+            const cells = tr.querySelectorAll('td');
+            const noteCell = cells[22];
+            if (!noteCell) return;
+            const old = noteCell.querySelector('.cal-comm-chip');
+            if (old) old.remove();
+            if (!filters || !filters.commissionOnly) return;
+            const people = calendarOrderCommissionPeople(rowData);
+            if (!people.length) return;
+            const chip = document.createElement('div');
+            chip.className = 'cal-comm-chip';
+            chip.style.cssText = 'margin-top:4px;font-size:0.62rem;font-weight:800;color:#5b21b6;line-height:1.25;';
+            chip.textContent = people.map(p => p.name + (p.team ? ' (team)' : ' (3rd)')).join(' · ');
+            noteCell.appendChild(chip);
+        }
+
+        async function ensureCalendarCommissionExpenseIds() {
+            if (window._calendarCommissionExpenseFetched) return;
+            window._calendarCommissionExpenseFetched = true;
+            if (typeof window.db === 'undefined' || !window.db) return;
+            try {
+                const { data, error } = await window.db.from('expenses')
+                    .select('note, description, amount')
+                    .eq('category', 'COMMISSION')
+                    .or('is_deleted.eq.false,is_deleted.is.null')
+                    .limit(3000);
+                if (error) throw error;
+                const ids = new Set();
+                const byTrip = {};
+                (data || []).forEach((e) => {
+                    const tripId = calendarTripIdFromCommissionExpense(e.note, e.description);
+                    if (!tripId) return;
+                    ids.add(String(tripId));
+                    if (!byTrip[tripId]) byTrip[tripId] = [];
+                    byTrip[tripId].push(calendarCommissionPayeeFromExpense(e.description, e.note));
+                });
+                window._calendarCommissionExpenseTripIds = ids;
+                window._calendarCommissionExpenseByTrip = byTrip;
+                if (typeof applyAdvancedFilters === 'function') applyAdvancedFilters();
+            } catch (err) {
+                console.warn('Calendar commission expense lookup skipped:', err);
+            }
+        }
+
         function calendarLocalToday() {
             const d = new Date();
             return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -8788,6 +9129,7 @@
                 status: document.getElementById('f-status')?.value || '',
                 payStatus: document.getElementById('f-pay-status')?.value || '',
                 serviceType: document.getElementById('f-service-type')?.value || '',
+                quick: document.getElementById('f-quick-search')?.value || '',
                 ncont: document.getElementById('f-ncont')?.value || '',
                 booking: document.getElementById('f-booking')?.value || '',
                 order: document.getElementById('f-order')?.value || '',
@@ -8798,6 +9140,9 @@
                 invoiceSent: document.getElementById('f-invoice-sent')?.value || '',
                 transferredOnly: document.getElementById('f-transferred')?.checked || false,
                 pastDueOnly: document.getElementById('f-past-due')?.checked || false,
+                commissionOnly: document.getElementById('f-commission')?.checked || false,
+                commissionKind: document.getElementById('f-commission-kind')?.value || 'all',
+                commissionPayee: document.getElementById('f-commission-payee')?.value || '',
                 seller: document.getElementById('f-seller-cal')?.value || '',
                 zeller: document.getElementById('f-zeller')?.value || '',
                 pickup: document.getElementById('f-pickup-cal')?.value || '',
@@ -8932,9 +9277,26 @@
                 serviceType: matchServiceType,
                 transferred: !filters.transferredOnly || tr.dataset.fromCall === 'YES',
                 pastDue: !filters.pastDueOnly || isPastDue,
+                commission: !filters.commissionOnly || calendarOrderMatchesCommissionFilter(rowData, filters),
+                commissionPayee: calendarOrderMatchesCommissionPayee(rowData, filters),
                 invoiceSent: matchInvoiceSent,
-                condition: !filters.condition || calendarTripCondition(rowData) === String(filters.condition).toUpperCase()
+                condition: !filters.condition || calendarTripCondition(rowData) === String(filters.condition).toUpperCase(),
+                quick: calendarQuickSearchMatch(rowData, filters.quick)
             };
+        }
+
+        function calendarQuickSearchMatch(rowData, query) {
+            const q = String(query || '').trim();
+            if (!q) return true;
+            const qLow = q.toLowerCase();
+            const fields = [rowData[3], rowData[65], rowData[4], rowData[5], rowData[11], rowData[23]];
+            if (fields.some(v => String(v || '').toLowerCase().includes(qLow))) return true;
+            const digits = q.replace(/\D/g, '');
+            if (digits.length >= 3) {
+                const phone = String(rowData[23] || '').replace(/\D/g, '');
+                if (phone.includes(digits)) return true;
+            }
+            return false;
         }
 
         function calendarFlagsPass(flags, skipKey) {
@@ -9006,6 +9368,7 @@
                 const cfg = CALENDAR_CASCADE_SELECTS[key];
                 const select = document.getElementById(cfg.id);
                 if (!select) return;
+                if (key === 'commissionPayee') return;
                 const values = rows.flatMap(row => {
                     const got = cfg.get(row);
                     return Array.isArray(got) ? got : [got];
@@ -9135,6 +9498,7 @@
         function applyAdvancedFilters() {
             if (isUpdatingDynamicFilters) return;
             const filters = readCalendarFilters();
+            if (filters.commissionOnly) ensureCalendarCommissionExpenseIds();
             const tripMap = new Map();
             if (window.currentTrips) {
                 window.currentTrips.forEach(t => tripMap.set(String(t[0]), t));
@@ -9151,6 +9515,7 @@
                 const visible = calendarFlagsPass(flags);
                 tr.style.display = visible ? '' : 'none';
                 applyCalendarCompanyRowView(tr, visible ? filters : {});
+                applyCalendarCommissionRowView(tr, rowData, visible ? filters : {});
                 evaluated.push({ rowData, flags });
             });
 
@@ -9163,6 +9528,7 @@
 
             updateCalendarTotals();
             updateDynamicFilters(evaluated);
+            if (window.renderCalendarFilterChips) window.renderCalendarFilterChips();
         }
         window.applyAdvancedFilters = applyAdvancedFilters;
 
@@ -9176,6 +9542,9 @@
                     const select = document.getElementById(cfg.id);
                     if (!select) return;
                     const values = [];
+                    if (key === 'commissionPayee' && (document.getElementById('f-commission-kind')?.value !== 'third' || !document.getElementById('f-commission')?.checked)) {
+                        return;
+                    }
                     evaluatedRows.forEach(({ rowData, flags }) => {
                         if (calendarFlagsPass(flags, key)) {
                             const got = cfg.get(rowData);
@@ -9263,6 +9632,9 @@
             // Re-apply PENDING_PAYMENT as default status filter
             const stSel = document.getElementById('f-status');
             if (stSel) stSel.value = 'PENDING_PAYMENT';
+            const commKind = document.getElementById('f-commission-kind');
+            if (commKind) commKind.value = 'all';
+            if (window.syncCalendarCommissionFilterUi) window.syncCalendarCommissionFilterUi();
 
             // Dates are empty: show the last unfiltered list (no extra download).
             // Refresh is what talks to the database again.
@@ -9281,6 +9653,99 @@
             }
         }
         window.resetAdvancedFilters = resetAdvancedFilters;
+
+        window.toggleCalendarMoreFilters = function () {
+            const panel = document.getElementById('calendar-more-filters');
+            const btn = document.getElementById('btn-calendar-more-filters');
+            if (!panel) return;
+            const open = panel.hasAttribute('hidden');
+            if (open) panel.removeAttribute('hidden');
+            else panel.setAttribute('hidden', '');
+            if (btn) {
+                btn.classList.toggle('is-open', open);
+                btn.innerHTML = open
+                    ? '<i class="fas fa-sliders-h"></i> Hide filters'
+                    : '<i class="fas fa-sliders-h"></i> More filters';
+            }
+        };
+
+        window.clearCalendarFilterChip = function (id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (el.type === 'checkbox') el.checked = false;
+            else el.value = '';
+            if (id === 'f-from-date' || id === 'f-to-date') {
+                if (window.syncCalendarDateDisplay) window.syncCalendarDateDisplay(id);
+            }
+            if (id === 'f-commission' && window.syncCalendarCommissionFilterUi) {
+                window.syncCalendarCommissionFilterUi();
+            }
+            if (window.applyAdvancedFiltersDebounced) window.applyAdvancedFiltersDebounced();
+            else if (window.applyAdvancedFilters) window.applyAdvancedFilters();
+        };
+
+        window.renderCalendarFilterChips = function () {
+            const host = document.getElementById('calendar-active-chips');
+            if (!host) return;
+            const specs = [
+                { id: 'f-quick-search', label: 'Search' },
+                { id: 'f-status', label: 'Status' },
+                { id: 'f-from-date', label: 'From' },
+                { id: 'f-to-date', label: 'To' },
+                { id: 'f-transferred', label: 'CALLS' },
+                { id: 'f-past-due', label: 'PAST DUE' },
+                { id: 'f-commission', label: 'COMMISSION' },
+                { id: 'f-commission-kind', label: 'Comm type' },
+                { id: 'f-commission-payee', label: 'Third party' },
+                { id: 'f-ncont', label: 'N. CONT' },
+                { id: 'f-booking', label: 'BOOKING' },
+                { id: 'f-order', label: 'ORDER' },
+                { id: 'f-release', label: 'RELEASE' },
+                { id: 'f-phone', label: 'PHONE' },
+                { id: 'f-city', label: 'CITY' },
+                { id: 'f-size', label: 'SIZE' },
+                { id: 'f-condition', label: 'NEW/USED' },
+                { id: 'f-customer', label: 'CUSTOMER' },
+                { id: 'f-driver', label: 'DRIVER' },
+                { id: 'f-company', label: 'COMPANY' },
+                { id: 'f-seller-cal', label: 'EMPLOYEE' },
+                { id: 'f-zeller', label: 'ZELLER' },
+                { id: 'f-pay-status', label: 'PAYMENT' },
+                { id: 'f-service-type', label: 'SERVICE' },
+                { id: 'f-pickup-cal', label: 'PICK UP' },
+                { id: 'f-delivery-cal', label: 'DELIVERY' }
+            ];
+            const chips = [];
+            specs.forEach(spec => {
+                const el = document.getElementById(spec.id);
+                if (!el) return;
+                if (el.type === 'checkbox') {
+                    if (!el.checked) return;
+                    chips.push({ id: spec.id, text: spec.label });
+                    return;
+                }
+                const val = String(el.value || '').trim();
+                if (!val) return;
+                if (spec.id === 'f-commission-kind' && (val === 'all' || !document.getElementById('f-commission')?.checked)) return;
+                if (spec.id === 'f-commission-payee' && !document.getElementById('f-commission')?.checked) return;
+                let shown = val;
+                if (el.tagName === 'SELECT') {
+                    const opt = el.options[el.selectedIndex];
+                    shown = opt ? opt.text : val;
+                }
+                chips.push({ id: spec.id, text: spec.label + ': ' + shown });
+            });
+            if (!chips.length) {
+                host.innerHTML = '';
+                host.style.display = 'none';
+                return;
+            }
+            host.style.display = 'flex';
+            host.innerHTML = chips.map(c => (
+                '<button type="button" class="cal-filter-chip" onclick="window.clearCalendarFilterChip(\'' + c.id + '\')">' +
+                '<span>' + String(c.text).replace(/</g, '&lt;') + '</span><i class="fas fa-times"></i></button>'
+            )).join('');
+        };
 
         function updateStatusColor(val) {
             const el = document.getElementById('in-status-toggle');

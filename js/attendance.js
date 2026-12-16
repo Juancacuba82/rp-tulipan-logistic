@@ -1,14 +1,20 @@
 // Attendance Tracking Logic
 const ATT_HIDDEN_EMAILS = ['garridoyariselis@gmail.com'];
 const ATT_HIDDEN_NAME_PARTS = ['YARISELIS'];
-const ATT_VISIBLE_NAME_PARTS = ['BIANCA', 'ISABELLA', 'ANTHONY'];
+const ATT_VISIBLE_NAME_PARTS = ['BIANCA', 'ISABELLA', 'ANTHONY', 'JUANCA', 'JUAN CARLO'];
+const ATT_SALARY_EMAILS = ['juancathalia1@gmail.com'];
 const ATT_RATES_LS = 'attendance_hourly_rates';
+const ATT_SALARY_LS = 'attendance_monthly_salary';
 const ATT_DEFAULT_HOURLY_RATES = {
     'garridoyariselis@gmail.com': 25.00,
     'rptulipantransport@gmail.com': 17.50
 };
+const ATT_DEFAULT_MONTHLY_SALARY = {
+    'juancathalia1@gmail.com': 2700
+};
 let attendanceRatesFromDb = null;
 let attendanceRatesFetchPromise = null;
+let attendanceSalaryFromDb = null;
 
 function attNormEmail(email) {
     return (email || '').toString().toLowerCase().trim();
@@ -27,8 +33,14 @@ function isHiddenAttendancePerson(name, email) {
 
 function isAllowedAttendancePerson(name, email) {
     if (isHiddenAttendancePerson(name, email)) return false;
+    const e = attNormEmail(email);
+    if (ATT_SALARY_EMAILS.includes(e)) return true;
     const n = attNormName(name);
     return ATT_VISIBLE_NAME_PARTS.some(part => n.includes(part));
+}
+
+function isSalaryAttendanceEmail(email) {
+    return ATT_SALARY_EMAILS.includes(attNormEmail(email));
 }
 
 function readLocalAttendanceHourlyRates() {
@@ -58,6 +70,60 @@ function loadAttendanceHourlyRates() {
 function getAttendanceHourlyRate(email) {
     const rates = loadAttendanceHourlyRates();
     return parseFloat(rates[attNormEmail(email)]) || 0;
+}
+
+function readLocalAttendanceSalary() {
+    try {
+        return JSON.parse(localStorage.getItem(ATT_SALARY_LS) || '{}');
+    } catch (e) {
+        return {};
+    }
+}
+
+function writeLocalAttendanceSalary(map) {
+    try {
+        localStorage.setItem(ATT_SALARY_LS, JSON.stringify(map || {}));
+    } catch (e) {
+        console.warn(e);
+    }
+}
+
+function loadAttendanceMonthlySalaryMap() {
+    return {
+        ...ATT_DEFAULT_MONTHLY_SALARY,
+        ...readLocalAttendanceSalary(),
+        ...(attendanceSalaryFromDb || {})
+    };
+}
+
+function getAttendanceMonthlySalary(email) {
+    const map = loadAttendanceMonthlySalaryMap();
+    return Math.max(0, parseFloat(map[attNormEmail(email)]) || 0);
+}
+
+function attendanceParseIsoDate(str) {
+    const s = String(str || '').trim().slice(0, 10);
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function attendanceInclusiveDays(fromStr, toStr) {
+    const a = attendanceParseIsoDate(fromStr);
+    const b = attendanceParseIsoDate(toStr);
+    if (!a || !b) return 0;
+    const diff = Math.round((b.getTime() - a.getTime()) / 86400000);
+    return diff >= 0 ? diff + 1 : 0;
+}
+
+/** Fixed monthly salary: full month if ~28+ days, half if a quincena (~10–20 days). Not divided by 28/30/31. */
+function attendanceSalaryForFilterRange(monthly, fromStr, toStr) {
+    const amount = Math.max(0, parseFloat(monthly) || 0);
+    if (amount <= 0) return { pay: 0, kind: 'none' };
+    const days = attendanceInclusiveDays(fromStr, toStr);
+    if (days >= 26 && days <= 33) return { pay: amount, kind: 'month' };
+    if (days >= 10 && days <= 20) return { pay: amount / 2, kind: 'quincena' };
+    return { pay: 0, kind: days ? 'other' : 'none' };
 }
 
 async function fetchAttendanceHourlyRatesFromDb() {
@@ -120,6 +186,8 @@ async function ensureAttendanceHourlyRatesLoaded(force = false) {
             attendanceRatesFromDb = await migrateLocalAttendanceRatesToDb(fromDb);
             writeLocalAttendanceHourlyRates(loadAttendanceHourlyRates());
         }
+        const salaryDb = await fetchAttendanceSalaryFromDb();
+        if (salaryDb) attendanceSalaryFromDb = salaryDb;
     })();
     try {
         await attendanceRatesFetchPromise;
@@ -161,6 +229,64 @@ window.saveAttendanceHourlyRate = async function (email, rate) {
     await window.loadAttendanceData(true);
 };
 
+async function fetchAttendanceSalaryFromDb() {
+    if (!window.db) return null;
+    try {
+        const { data, error } = await window.db
+            .from('attendance_pay_profiles')
+            .select('email, monthly_salary, pay_type');
+        if (error) {
+            console.warn('Could not load salary profiles (run supabase-attendance-salary.sql):', error.message || error);
+            return null;
+        }
+        const map = {};
+        (data || []).forEach(row => {
+            const key = attNormEmail(row.email);
+            if (!key) return;
+            if (String(row.pay_type || '').toLowerCase() === 'salary' || ATT_SALARY_EMAILS.includes(key)) {
+                map[key] = parseFloat(row.monthly_salary) || 0;
+            }
+        });
+        return map;
+    } catch (err) {
+        console.warn('Could not load salary profiles:', err);
+        return null;
+    }
+}
+
+window.saveAttendanceMonthlySalary = async function (email, monthly) {
+    const role = (window.currentUserRole || '').toLowerCase().trim();
+    if (role !== 'admin') {
+        alert('Only administrators can change salary.');
+        return;
+    }
+    const key = attNormEmail(email);
+    if (!key) return;
+    const value = Math.max(0, parseFloat(monthly) || 0);
+    const map = loadAttendanceMonthlySalaryMap();
+    map[key] = value;
+    writeLocalAttendanceSalary(map);
+    attendanceSalaryFromDb = { ...(attendanceSalaryFromDb || {}), [key]: value };
+
+    if (window.db) {
+        const { error } = await window.db.from('attendance_pay_profiles').upsert({
+            email: key,
+            pay_type: 'salary',
+            monthly_salary: value,
+            updated_at: new Date().toISOString(),
+            updated_by: window.userEmail || null
+        }, { onConflict: 'email' });
+        if (error) {
+            console.error('Failed to save monthly salary:', error);
+            alert('The salary was saved only on this computer. Run supabase-attendance-salary.sql in Supabase so everyone can see it.\n\n' + (error.message || ''));
+            return;
+        }
+    }
+
+    if (window.showToast) window.showToast(`Monthly salary saved: $${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 'success');
+    await window.loadAttendanceData(true);
+};
+
 function renderAttendanceRatesPanel(employees) {
     const panel = document.getElementById('attendance-rates-panel');
     if (!panel) return;
@@ -177,36 +303,66 @@ function renderAttendanceRatesPanel(employees) {
     }
     panel.style.display = 'block';
     const rates = loadAttendanceHourlyRates();
+    const hourlyList = list.filter(emp => !isSalaryAttendanceEmail(emp.email));
+    const salaryList = list.filter(emp => isSalaryAttendanceEmail(emp.email));
+    const hourlyHtml = hourlyList.map(emp => {
+        const rate = parseFloat(rates[emp.email]) || 0;
+        const safeEmail = String(emp.email || '').replace(/'/g, "\\'");
+        const id = 'att-rate-' + emp.email.replace(/[^a-z0-9]/g, '');
+        return `
+            <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:14px;">
+                <div style="font-weight:800; color:#0f172a; margin-bottom:8px;">${emp.name}</div>
+                <div style="font-size:0.7rem; color:#94a3b8; margin-bottom:10px;">${emp.email}</div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <span style="font-weight:800; color:#64748b;">$</span>
+                    <input type="number" min="0" step="0.01" value="${rate.toFixed(2)}"
+                        id="${id}"
+                        style="flex:1; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-weight:700;">
+                    <span style="font-size:0.8rem; color:#64748b; font-weight:700;">/hr</span>
+                    <button type="button"
+                        onclick="window.saveAttendanceHourlyRate('${safeEmail}', document.getElementById('${id}').value)"
+                        style="padding:8px 12px; background:#0f172a; color:white; border:none; border-radius:8px; font-weight:800; cursor:pointer;">
+                        Save
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+    const salaryHtml = salaryList.map(emp => {
+        const monthly = getAttendanceMonthlySalary(emp.email);
+        const half = monthly / 2;
+        const safeEmail = String(emp.email || '').replace(/'/g, "\\'");
+        const id = 'att-salary-' + emp.email.replace(/[^a-z0-9]/g, '');
+        const money = (n) => '$' + (n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return `
+            <div style="background:#fff; border:1px solid #ddd6fe; border-radius:12px; padding:14px;">
+                <div style="font-weight:800; color:#0f172a; margin-bottom:4px;">${emp.name}</div>
+                <div style="font-size:0.7rem; color:#94a3b8; margin-bottom:8px;">${emp.email} · salary (not hourly)</div>
+                <div style="font-size:0.72rem; color:#5b21b6; font-weight:700; margin-bottom:10px;">Pays ${money(half)} on the 5th and 20th. Change the monthly amount after the last payday at the old rate.</div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <span style="font-weight:800; color:#64748b;">$</span>
+                    <input type="number" min="0" step="0.01" value="${monthly.toFixed(2)}"
+                        id="${id}"
+                        style="flex:1; padding:8px 10px; border:1px solid #c4b5fd; border-radius:8px; font-weight:700;">
+                    <span style="font-size:0.8rem; color:#64748b; font-weight:700;">/mo</span>
+                    <button type="button"
+                        onclick="window.saveAttendanceMonthlySalary('${safeEmail}', document.getElementById('${id}').value)"
+                        style="padding:8px 12px; background:#5b21b6; color:white; border:none; border-radius:8px; font-weight:800; cursor:pointer;">
+                        Save
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
     panel.innerHTML = `
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
             <div>
-                <div style="font-size:0.7rem; font-weight:800; color:#64748b; letter-spacing:0.6px; text-transform:uppercase;">Hourly rates</div>
-                <div style="font-size:0.85rem; color:#334155; font-weight:700;">Edit what each employee is paid per hour</div>
+                <div style="font-size:0.7rem; font-weight:800; color:#64748b; letter-spacing:0.6px; text-transform:uppercase;">Pay rates</div>
+                <div style="font-size:0.85rem; color:#334155; font-weight:700;">Hourly staff and monthly salary (Juanca)</div>
             </div>
         </div>
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:12px;">
-            ${list.map(emp => {
-                const rate = parseFloat(rates[emp.email]) || 0;
-                const safeEmail = String(emp.email || '').replace(/'/g, "\\'");
-                return `
-                    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:14px;">
-                        <div style="font-weight:800; color:#0f172a; margin-bottom:8px;">${emp.name}</div>
-                        <div style="font-size:0.7rem; color:#94a3b8; margin-bottom:10px;">${emp.email}</div>
-                        <div style="display:flex; gap:8px; align-items:center;">
-                            <span style="font-weight:800; color:#64748b;">$</span>
-                            <input type="number" min="0" step="0.01" value="${rate.toFixed(2)}"
-                                id="att-rate-${emp.email.replace(/[^a-z0-9]/g, '')}"
-                                style="flex:1; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-weight:700;">
-                            <span style="font-size:0.8rem; color:#64748b; font-weight:700;">/hr</span>
-                            <button type="button"
-                                onclick="window.saveAttendanceHourlyRate('${safeEmail}', document.getElementById('att-rate-${emp.email.replace(/[^a-z0-9]/g, '')}').value)"
-                                style="padding:8px 12px; background:#0f172a; color:white; border:none; border-radius:8px; font-weight:800; cursor:pointer;">
-                                Save
-                            </button>
-                        </div>
-                    </div>
-                `;
-            }).join('')}
+            ${hourlyHtml}${salaryHtml}
         </div>
     `;
 }
@@ -732,7 +888,8 @@ function attEscHtml(value) {
 
 const ATT_COMMISSION_ALIASES = {
     'brenditahdez1208@yahoo.com': ['BIANCA', 'BRENDA'],
-    'rptulipantransport@gmail.com': ['ISABELLA']
+    'rptulipantransport@gmail.com': ['ISABELLA'],
+    'juancathalia1@gmail.com': ['JUANCA', 'JUAN CARLO', 'CATHALIA']
 };
 
 function attendanceRangeDates(startDate, endDate) {
@@ -1155,7 +1312,7 @@ window.loadAttendanceData = async function(force = false) {
             }
             
             const lookupKey = (s.email || '').toString().toLowerCase().trim();
-            const rate = HOURLY_RATES[lookupKey] || 0;
+            const rate = isSalaryAttendanceEmail(lookupKey) ? 0 : (HOURLY_RATES[lookupKey] || 0);
             s.pay = s.hours * rate;
             
             if (s.hours > 0 && rate === 0 && s.email) {
@@ -1175,6 +1332,30 @@ window.loadAttendanceData = async function(force = false) {
         const commissionRows = await fetchCommissionExpensesInRange(commFrom, commTo);
         assignCommissionsToPayroll(payrollSummary, commissionRows);
 
+        (window._attendanceVisibleEmployees || []).forEach(emp => {
+            if (!emp || !isSalaryAttendanceEmail(emp.email)) return;
+            if (filterEmployee) {
+                const email = attNormEmail(emp.email);
+                const keep = filterEmployee.includes('@')
+                    ? email === attNormEmail(filterEmployee)
+                    : attNormName(emp.name) === attNormName(filterEmployee) || email === attNormEmail(filterEmployee);
+                if (!keep) return;
+            }
+            if (!payrollSummary[emp.name]) {
+                payrollSummary[emp.name] = { hours: 0, pay: 0, email: emp.email, commission: 0 };
+            }
+            const slice = attendanceSalaryForFilterRange(
+                getAttendanceMonthlySalary(emp.email),
+                startDate,
+                endDate
+            );
+            payrollSummary[emp.name].payType = 'salary';
+            payrollSummary[emp.name].monthlySalary = getAttendanceMonthlySalary(emp.email);
+            payrollSummary[emp.name].salaryKind = slice.kind;
+            payrollSummary[emp.name].pay = slice.pay;
+            payrollSummary[emp.name].hours = 0;
+        });
+
         if (filterEmployee) {
             Object.keys(payrollSummary).forEach(name => {
                 const row = payrollSummary[name];
@@ -1188,6 +1369,7 @@ window.loadAttendanceData = async function(force = false) {
 
         Object.keys(payrollSummary).forEach(name => {
             const row = payrollSummary[name];
+            if (row.payType === 'salary' || isSalaryAttendanceEmail(row.email)) return;
             if ((row.hours || 0) <= 0 && (row.pay || 0) <= 0 && (row.commission || 0) <= 0) {
                 delete payrollSummary[name];
             }
@@ -1216,11 +1398,22 @@ window.loadAttendanceData = async function(force = false) {
                         </button>
                     ` : '';
 
+                    const isSalary = data.payType === 'salary' || isSalaryAttendanceEmail(data.email);
                     const empRate = getAttendanceHourlyRate(data.email);
                     const commission = parseFloat(data.commission) || 0;
                     const combined = (parseFloat(data.pay) || 0) + commission;
                     const money = (n) => `$${(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-                    const rateLabel = isAdmin ? `<p style="margin: 0 0 10px; font-size: 0.75rem; color:#0369a1; font-weight:800;">$${empRate.toFixed(2)} / hour</p>` : `<p style="margin: 2px 0 10px; font-size: 0.7rem; color: #94a3b8;">${data.email || 'No email'}</p>`;
+                    const monthly = parseFloat(data.monthlySalary) || getAttendanceMonthlySalary(data.email);
+                    const salaryHint = data.salaryKind === 'quincena'
+                        ? `This range = half month (${money(monthly / 2)}). Paydays 5 and 20.`
+                        : data.salaryKind === 'month'
+                            ? `This range = full month (${money(monthly)}).`
+                            : `Set FROM and TO (~15 days for ${money(monthly / 2)}, or a full month for ${money(monthly)}).`;
+                    const rateLabel = isAdmin
+                        ? (isSalary
+                            ? `<p style="margin: 0 0 10px; font-size: 0.75rem; color:#5b21b6; font-weight:800;">${money(monthly)} / month · ${salaryHint}</p>`
+                            : `<p style="margin: 0 0 10px; font-size: 0.75rem; color:#0369a1; font-weight:800;">$${empRate.toFixed(2)} / hour</p>`)
+                        : `<p style="margin: 2px 0 10px; font-size: 0.7rem; color: #94a3b8;">${data.email || 'No email'}</p>`;
                     const commissionBlock = isAdmin ? `
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 1px dashed #e2e8f0; padding-top: 10px; margin-bottom: 14px;">
                             <div>
@@ -1244,8 +1437,8 @@ window.loadAttendanceData = async function(force = false) {
                         ${isAdmin ? `<p style="margin: 2px 0 6px; font-size: 0.7rem; color: #94a3b8;">${data.email || 'No email'}</p>${rateLabel}` : rateLabel}
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 1px solid #f1f5f9; padding-top: 10px; margin-bottom: 14px;">
                             <div>
-                                <span style="display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Total Hours</span>
-                                <span style="font-size: 1.2rem; font-weight: 900; color: #1e293b;">${data.hours.toFixed(2)}</span>
+                                <span style="display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">${isSalary ? 'Pay type' : 'Total Hours'}</span>
+                                <span style="font-size: 1.2rem; font-weight: 900; color: #1e293b;">${isSalary ? 'Salary' : data.hours.toFixed(2)}</span>
                             </div>
                             <div>
                                 <span style="display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Salary</span>
@@ -1444,6 +1637,10 @@ window.populateAttendanceEmployeeFilter = async function() {
         uniqueList.sort((a, b) => a.name.localeCompare(b.name));
 
         const visibleEmployees = uniqueList.filter(emp => isAllowedAttendancePerson(emp.name, emp.email));
+        ATT_SALARY_EMAILS.forEach((email) => {
+            if (visibleEmployees.some(emp => attNormEmail(emp.email) === email)) return;
+            visibleEmployees.push({ name: 'JUANCA', email });
+        });
         window._attendanceVisibleEmployees = visibleEmployees;
 
         visibleEmployees.forEach(emp => {

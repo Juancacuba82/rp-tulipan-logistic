@@ -1644,6 +1644,29 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 const yardItemId = document.getElementById('in-yard-item-id')?.value;
                 const isYardSource = containerSource === 'YARD' || containerSource === 'STORAGE';
 
+                if (!isYardSource && window.isCalendarReleaseListMode && window.isCalendarReleaseListMode() && relSel && relSel.selectedIndex > 0) {
+                    const d = relSel.options[relSel.selectedIndex]?.dataset || {};
+                    const relCond = String(d.cond || '').trim().toUpperCase();
+                    const relType = String(d.type || '').trim().toUpperCase();
+                    const relSize = String(d.size || '').trim().toUpperCase();
+                    const formCond = String(selectedRelCond || '').trim().toUpperCase();
+                    const formType = String(selectedRelType || '').trim().toUpperCase();
+                    const formSize = String(selectedSize || '').trim().toUpperCase();
+                    const mismatches = [];
+                    if (relCond && formCond && relCond !== formCond) mismatches.push('condition ' + relCond + ' vs ' + formCond);
+                    if (relType && formType && relType !== formType) mismatches.push('type ' + relType + ' vs ' + formType);
+                    if (relSize && relSize !== '---' && formSize && relSize !== formSize) mismatches.push('size ' + relSize + ' vs ' + formSize);
+                    if (mismatches.length) {
+                        const ok = await showAppConfirm({
+                            title: 'Release does not match',
+                            text: 'This release is loaded as ' + [relCond, relSize, relType].filter(Boolean).join(' / ') +
+                                '. The order says ' + [formCond, formSize, formType].filter(Boolean).join(' / ') +
+                                '. Save anyway?'
+                        });
+                        if (!ok) return;
+                    }
+                }
+
                 const isMoveToYard = document.getElementById('in-move-to-yard')?.checked || false;
                 const isMoveToRentals = !!document.getElementById('in-move-to-rentals')?.checked;
 
@@ -2400,6 +2423,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                             !!acceptedCrmKey,
                             acceptedCrmKey || crmTargetFromForm()
                         );
+                        window._calendarCommissionExpenseFetched = false;
+                        window._calendarCommissionExpenseTripIds = null;
                         await syncOrderServiceCommissions({
                             tripId: finalTripId,
                             orderNo: document.getElementById('in-order')?.value || '---',
@@ -2669,6 +2694,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const sizeSelReset = document.getElementById('in-size-sel');
             if (sizeSelReset) sizeSelReset.selectedIndex = 0;
             if (typeof toggleReleaseMode === 'function') toggleReleaseMode('list');
+            if (window.syncReleaseMetaLock) window.syncReleaseMetaLock();
             if (typeof togglePickupAddressMode === 'function') togglePickupAddressMode('list');
             if (typeof toggleCustomerMode === 'function') toggleCustomerMode('list');
 
@@ -3037,6 +3063,28 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             if (relMan) relMan.value = relNo;
             relSel.dispatchEvent(new Event('change', { bubbles: true }));
             if (window.syncReleasePickFace) window.syncReleasePickFace();
+            if (window.syncReleaseMetaLock) window.syncReleaseMetaLock();
+        };
+
+        window.isCalendarReleaseListMode = function () {
+            const man = document.getElementById('in-release');
+            return !(man && man.style.display !== 'none');
+        };
+
+        window.lockReleaseMetaFromList = function (locked) {
+            ['in-rel-type', 'in-rel-condition', 'in-used-grade'].forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.disabled = !!locked;
+            });
+            const card = document.querySelector('.trip-release-card');
+            if (card) card.classList.toggle('rel-meta-locked', !!locked);
+        };
+
+        window.syncReleaseMetaLock = function () {
+            const sel = document.getElementById('in-release-sel');
+            const opt = (sel && sel.selectedIndex > 0) ? sel.options[sel.selectedIndex] : null;
+            const picked = window.isCalendarReleaseListMode() && !!(opt && opt.value);
+            window.lockReleaseMetaFromList(picked);
         };
 
         window.clearPickedRelease = function () {
@@ -3046,6 +3094,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             if (relMan) relMan.value = '';
             clearPendingReleaseSteal();
             if (window.syncReleasePickFace) window.syncReleasePickFace();
+            if (window.syncReleaseMetaLock) window.syncReleaseMetaLock();
         };
 
         window.recheckPendingReleaseStealQty = function () {
@@ -3110,8 +3159,17 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const lab = document.querySelector('#in-release-pick .rel-pick-label');
             if (!lab || !sel) return;
             const opt = sel.options[sel.selectedIndex];
-            lab.textContent = (opt && opt.value) ? opt.textContent : 'Select Release...';
-            lab.style.color = (opt && opt.dataset && opt.dataset.openSlots === '0') ? '#991b1b' : '';
+            if (!opt || !opt.value) {
+                lab.textContent = 'Select Release...';
+                lab.style.color = '';
+                return;
+            }
+            const d = opt.dataset || {};
+            const bits = [opt.value];
+            if (d.cond) bits.push(String(d.cond).toUpperCase());
+            if (d.size && d.size !== '---') bits.push(d.size);
+            lab.textContent = bits.join(' · ');
+            lab.style.color = (d.openSlots === '0') ? '#991b1b' : '';
         };
 
         function closeReleasePicker() {
@@ -3138,7 +3196,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 if (window.loadReleaseHoldTrips) await window.loadReleaseHoldTrips();
                 window.updateReleaseDatalist();
                 const items = menu.querySelectorAll('.rel-pick-item');
-                if (!items.length) return;
+                if (!items.length && !menu.querySelector('.rel-pick-chrome')) return;
                 const r = pick.getBoundingClientRect();
                 const pad = 8;
                 const maxAll = Math.max(120, window.innerHeight - pad * 2);
@@ -3146,8 +3204,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                 menu.style.height = 'auto';
                 menu.style.maxHeight = 'none';
                 menu.style.overflowY = 'auto';
-                menu.style.minWidth = Math.max(r.width, 280) + 'px';
-                menu.style.left = Math.max(pad, Math.min(r.left, window.innerWidth - 288)) + 'px';
+                menu.style.minWidth = Math.max(r.width, 420) + 'px';
+                menu.style.left = Math.max(pad, Math.min(r.left, window.innerWidth - 428)) + 'px';
                 const natural = Math.max(menu.scrollHeight, menu.getBoundingClientRect().height);
                 const h = Math.min(natural, maxAll);
                 let top = r.bottom + 4;
@@ -3250,8 +3308,8 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     const stealable = full && item.totalStock > 0;
                     if (full && item.totalStock <= 0 && !isCurrent) return;
                     const displayText = full
-                        ? `${item.relNo} - ${item.size} - ${item.city}  ·  reserved`
-                        : `${item.relNo} - ${item.size} - ${item.city}  ·  ${open} remaining`;
+                        ? `${item.relNo} · ${item.cond || 'USED'} · ${item.size} · ${item.city}  ·  reserved`
+                        : `${item.relNo} · ${item.cond || 'USED'} · ${item.size} · ${item.city}  ·  ${open} remaining`;
                     const opt = document.createElement('option');
                     opt.value = item.relNo;
                     opt.dataset.key = itemKey(item);
@@ -3310,78 +3368,128 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             }
 
             const menu = document.getElementById('in-release-menu');
-            if (menu) {
-                const currentVal = relSel ? relSel.value : '';
-                const selOptNow = (relSel && relSel.selectedIndex > 0) ? relSel.options[relSel.selectedIndex] : null;
-                const selKeyNow = selOptNow && selOptNow.dataset ? (selOptNow.dataset.key || '') : '';
-                const editingId = editingIdForKeep;
-                menu.innerHTML = '';
-                const frag = document.createDocumentFragment();
-                activeReleases.forEach(item => {
-                    const open = window.getReleaseOpenSlots(item.relNo, item.totalStock, editingId);
-                    const relUp = String(item.relNo).trim().toUpperCase();
-                    const thisKey = itemKey(item);
-                    const isSelected = currentVal && String(currentVal).trim().toUpperCase() === relUp;
-                    const isCurrent = isSelected || (editingRelKeep && editingRelKeep === relUp);
-                    const full = open <= 0;
-                    const stealable = full && item.totalStock > 0;
-                    if (full && item.totalStock <= 0 && !isCurrent) return;
-                    const row = document.createElement('div');
-                    row.className = 'rel-pick-item ' + (full && !isCurrent
-                        ? (stealable ? 'stealable' : 'full')
-                        : 'ok');
-                    if (isSelected && (!selKeyNow || selKeyNow === thisKey)) row.classList.add('active');
-                    row.textContent = full
-                        ? `${item.relNo} - ${item.size} - ${item.city}  ·  reserved`
-                        : `${item.relNo} - ${item.size} - ${item.city}  ·  ${open} remaining`;
-                    row.dataset.value = item.relNo;
-                    if (full && !isCurrent && !stealable) {
-                        row.title = 'Pending orders already hold this release. Stock in Releases is not zero.';
-                    } else {
-                        row.addEventListener('click', async () => {
-                            if (!relSel) return;
-                            if (typeof window.toggleReleaseMode === 'function') window.toggleReleaseMode('list');
-                            const qty = formRequestedQty();
-                            const editingId = editingTripIdForRelease();
-                            if (stealable && !isCurrent) {
-                                const info = window.getLastReleaseStealInfo(item.relNo, item.totalStock, editingId, qty);
-                                closeReleasePicker();
-                                if (info.kind === 'qty_too_high') {
-                                    showAppNotice(
-                                        'La orden más vieja solo reserva ' + (info.holdQty || 1) + ' en ' + item.relNo + '. Con QTY ' + qty + ' no se puede usar.',
-                                        'warning'
-                                    );
-                                    return;
-                                }
-                                if (info.kind !== 'steal') {
-                                    showAppNotice('Ese release no se puede tomar ahora.', 'warning');
-                                    return;
-                                }
-                                const orderLabel = String(info.holder[5] || info.holder[0] || '').trim() || 'pending';
-                                const ok = await showAppConfirm({
-                                    title: 'Release reservado',
-                                    text: 'El release ' + item.relNo + ' está en la orden más vieja ' + orderLabel + '. Al guardar esta orden se vaciará ahí y pasará acá.'
-                                });
-                                if (!ok) return;
-                                window._pendingReleaseSteal = {
-                                    relNo: item.relNo,
-                                    fromTripId: info.holder[0],
-                                    fromOrderNo: info.holder[5] || ''
-                                };
-                            } else {
-                                const keepSteal = window._pendingReleaseSteal
-                                    && String(window._pendingReleaseSteal.relNo || '').trim().toUpperCase() === relUp;
-                                if (!keepSteal) clearPendingReleaseSteal();
-                            }
-                            window.applyPickedReleaseOption(relSel, thisKey, item.relNo);
-                            closeReleasePicker();
-                        });
-                    }
-                    frag.appendChild(row);
-                });
-                menu.appendChild(frag);
-            }
+            window._calendarReleasePickItems = activeReleases;
+            window._calendarReleasePickCtx = { itemKey, editingRelKeep, editingIdForKeep };
+            if (menu) window.renderReleasePickerItems();
             window.syncReleasePickFace();
+        };
+
+        window._releasePickCondFilter = window._releasePickCondFilter || 'ALL';
+
+        window.renderReleasePickerItems = function () {
+            const menu = document.getElementById('in-release-menu');
+            const relSel = document.getElementById('in-release-sel');
+            const items = window._calendarReleasePickItems || [];
+            const ctx = window._calendarReleasePickCtx || {};
+            if (!menu) return;
+            const itemKey = ctx.itemKey || ((item) => `${item.relNo}|${item.size}|${item.city}|${item.type}|${item.cond}|${item.grade || ''}`);
+            const editingRelKeep = ctx.editingRelKeep || '';
+            const editingId = ctx.editingIdForKeep || null;
+
+            let chrome = menu.querySelector('.rel-pick-chrome');
+            if (!chrome) {
+                chrome = document.createElement('div');
+                chrome.className = 'rel-pick-chrome';
+                chrome.innerHTML = '<div class="rel-pick-filters">' +
+                    '<button type="button" data-rel-cond="ALL">All</button>' +
+                    '<button type="button" data-rel-cond="NEW">NEW</button>' +
+                    '<button type="button" data-rel-cond="USED">USED</button>' +
+                    '</div><div class="rel-pick-list"></div>';
+                chrome.addEventListener('click', (e) => {
+                    const btn = e.target.closest('[data-rel-cond]');
+                    if (!btn) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    window._releasePickCondFilter = btn.getAttribute('data-rel-cond') || 'ALL';
+                    window.renderReleasePickerItems();
+                });
+                menu.innerHTML = '';
+                menu.appendChild(chrome);
+            }
+
+            const filter = String(window._releasePickCondFilter || 'ALL').toUpperCase();
+            chrome.querySelectorAll('[data-rel-cond]').forEach((btn) => {
+                btn.classList.toggle('active', String(btn.getAttribute('data-rel-cond') || '').toUpperCase() === filter);
+            });
+
+            const list = chrome.querySelector('.rel-pick-list');
+            if (!list) return;
+            const currentVal = relSel ? relSel.value : '';
+            const selOptNow = (relSel && relSel.selectedIndex > 0) ? relSel.options[relSel.selectedIndex] : null;
+            const selKeyNow = selOptNow && selOptNow.dataset ? (selOptNow.dataset.key || '') : '';
+            list.innerHTML = '';
+            const frag = document.createDocumentFragment();
+            items.forEach((item) => {
+                const condUp = String(item.cond || 'USED').toUpperCase();
+                if (filter !== 'ALL' && condUp !== filter) return;
+                const open = window.getReleaseOpenSlots(item.relNo, item.totalStock, editingId);
+                const relUp = String(item.relNo).trim().toUpperCase();
+                const thisKey = itemKey(item);
+                const isSelected = currentVal && String(currentVal).trim().toUpperCase() === relUp;
+                const isCurrent = isSelected || (editingRelKeep && editingRelKeep === relUp);
+                const full = open <= 0;
+                const stealable = full && item.totalStock > 0;
+                if (full && item.totalStock <= 0 && !isCurrent) return;
+                const row = document.createElement('div');
+                row.className = 'rel-pick-item ' + (full && !isCurrent
+                    ? (stealable ? 'stealable' : 'full')
+                    : 'ok');
+                if (isSelected && (!selKeyNow || selKeyNow === thisKey)) row.classList.add('active');
+                const subParts = [item.size, item.city, item.type];
+                if (condUp === 'USED' && item.grade) subParts.push(item.grade);
+                if (item.pickup && item.pickup !== '---') subParts.push(item.pickup);
+                const stockTxt = full ? 'reserved' : (open + ' remaining');
+                row.innerHTML = '<div class="rel-pick-top">' +
+                    '<span class="rel-pick-no">' + String(item.relNo).replace(/</g, '&lt;') + '</span>' +
+                    '<span class="rel-pick-badge ' + (condUp === 'NEW' ? 'new' : 'used') + '">' + condUp + '</span>' +
+                    '<span>' + stockTxt + '</span></div>' +
+                    '<div class="rel-pick-sub">' + subParts.filter(Boolean).join(' · ').replace(/</g, '&lt;') + '</div>';
+                row.dataset.value = item.relNo;
+                if (full && !isCurrent && !stealable) {
+                    row.title = 'Pending orders already hold this release. Stock in Releases is not zero.';
+                } else {
+                    row.addEventListener('click', async () => {
+                        if (!relSel) return;
+                        if (typeof window.toggleReleaseMode === 'function') window.toggleReleaseMode('list');
+                        const qty = formRequestedQty();
+                        const editingNow = editingTripIdForRelease();
+                        if (stealable && !isCurrent) {
+                            const info = window.getLastReleaseStealInfo(item.relNo, item.totalStock, editingNow, qty);
+                            closeReleasePicker();
+                            if (info.kind === 'qty_too_high') {
+                                showAppNotice(
+                                    'La orden más vieja solo reserva ' + (info.holdQty || 1) + ' en ' + item.relNo + '. Con QTY ' + qty + ' no se puede usar.',
+                                    'warning'
+                                );
+                                return;
+                            }
+                            if (info.kind !== 'steal') {
+                                showAppNotice('Ese release no se puede tomar ahora.', 'warning');
+                                return;
+                            }
+                            const orderLabel = String(info.holder[5] || info.holder[0] || '').trim() || 'pending';
+                            const ok = await showAppConfirm({
+                                title: 'Release reservado',
+                                text: 'El release ' + item.relNo + ' está en la orden más vieja ' + orderLabel + '. Al guardar esta orden se vaciará ahí y pasará acá.'
+                            });
+                            if (!ok) return;
+                            window._pendingReleaseSteal = {
+                                relNo: item.relNo,
+                                fromTripId: info.holder[0],
+                                fromOrderNo: info.holder[5] || ''
+                            };
+                        } else {
+                            const keepSteal = window._pendingReleaseSteal
+                                && String(window._pendingReleaseSteal.relNo || '').trim().toUpperCase() === relUp;
+                            if (!keepSteal) clearPendingReleaseSteal();
+                        }
+                        window.applyPickedReleaseOption(relSel, thisKey, item.relNo);
+                        closeReleasePicker();
+                    });
+                }
+                frag.appendChild(row);
+            });
+            list.appendChild(frag);
         };
 
         // --- DYNAMIC SIZE FILTER BASED ON RELEASE STOCK ---
@@ -3607,6 +3715,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     }
                     if (window.syncUsedGradeUi) window.syncUsedGradeUi();
                 }
+                if (window.syncReleaseMetaLock) window.syncReleaseMetaLock();
                 
                 if (window.refreshTripArchiveStockUi) window.refreshTripArchiveStockUi();
             };
@@ -3948,6 +4057,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
                     : (rowData[91] || '');
             }
             if (window.syncUsedGradeUi) window.syncUsedGradeUi();
+            if (window.syncReleaseMetaLock) window.syncReleaseMetaLock();
 
             // (Flags moved to end)
 

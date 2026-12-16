@@ -140,6 +140,7 @@
             }
             // The visible picker label is separate from the hidden <select>; always refresh it.
             if (window.syncReleasePickFace) window.syncReleasePickFace();
+            if (window.syncReleaseMetaLock) window.syncReleaseMetaLock();
         }
         window.toggleReleaseMode = toggleReleaseMode;
 
