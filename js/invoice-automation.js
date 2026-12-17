@@ -30,34 +30,28 @@
      */
     window.validateInvoiceReadiness = function (row) {
         const reasons = [];
-        
-        const isRentalInvoice = (row[26] || '').toString().toUpperCase().includes('RENT') || (row[0] || '').toString().startsWith('VIRTUAL_RENTAL');
 
-        // 1. Photos: need at least MIN_PHOTOS
-        if (!isRentalInvoice) {
+        const isRentalInvoice = (row[26] || '').toString().toUpperCase().includes('RENT') || (row[0] || '').toString().startsWith('VIRTUAL_RENTAL');
+        const needsProof = typeof window.parseNeedsDeliveryProof === 'function'
+            ? window.parseNeedsDeliveryProof(row[93], true)
+            : !(row[93] === false || row[93] === 'false' || row[93] === 0 || row[93] === '0');
+
+        if (!isRentalInvoice && needsProof) {
             const photos = row[55];
             const photoCount = Array.isArray(photos) ? photos.length : 0;
             if (photoCount < MIN_PHOTOS) {
                 reasons.push(`Only ${photoCount} photo(s) uploaded (minimum ${MIN_PHOTOS} required)`);
             }
 
-            // 2. Client signature
             const clientSig = row[54];
             if (!clientSig || clientSig === '' || clientSig === null) {
                 reasons.push('Missing client signature');
             }
 
-            // 3. Driver signature
             const driverSig = row[56];
             if (!driverSig || driverSig === '' || driverSig === null) {
                 reasons.push('Missing driver signature');
             }
-        }
-
-        // 4. Customer email
-        const email = row[36];
-        if (!email || email === '---' || email === '') {
-            reasons.push('Customer has no email registered');
         }
 
         if (reasons.length > 0) {

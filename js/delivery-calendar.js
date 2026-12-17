@@ -3375,6 +3375,19 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
         };
 
         window._releasePickCondFilter = window._releasePickCondFilter || 'ALL';
+        window._releasePickCityFilter = window._releasePickCityFilter || 'ALL';
+        const RELEASE_PICK_HIDDEN_CITIES = new Set(['TITUSVILLE']);
+
+        function releasePickCityLabel(city) {
+            const raw = String(city || '').trim();
+            if (!raw || raw === '---') return '';
+            return raw;
+        }
+
+        function isReleasePickCityHidden(city) {
+            const label = releasePickCityLabel(city);
+            return !!(label && RELEASE_PICK_HIDDEN_CITIES.has(label.toUpperCase()));
+        }
 
         window.renderReleasePickerItems = function () {
             const menu = document.getElementById('in-release-menu');
@@ -3390,17 +3403,24 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             if (!chrome) {
                 chrome = document.createElement('div');
                 chrome.className = 'rel-pick-chrome';
-                chrome.innerHTML = '<div class="rel-pick-filters">' +
+                chrome.innerHTML = '<div class="rel-pick-filters rel-pick-cond">' +
                     '<button type="button" data-rel-cond="ALL">All</button>' +
                     '<button type="button" data-rel-cond="NEW">NEW</button>' +
                     '<button type="button" data-rel-cond="USED">USED</button>' +
-                    '</div><div class="rel-pick-list"></div>';
+                    '</div><div class="rel-pick-filters rel-pick-cities"></div>' +
+                    '<div class="rel-pick-list"></div>';
                 chrome.addEventListener('click', (e) => {
-                    const btn = e.target.closest('[data-rel-cond]');
-                    if (!btn) return;
+                    const condBtn = e.target.closest('[data-rel-cond]');
+                    const cityBtn = e.target.closest('[data-rel-city]');
+                    if (!condBtn && !cityBtn) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    window._releasePickCondFilter = btn.getAttribute('data-rel-cond') || 'ALL';
+                    if (condBtn) {
+                        window._releasePickCondFilter = condBtn.getAttribute('data-rel-cond') || 'ALL';
+                    }
+                    if (cityBtn) {
+                        window._releasePickCityFilter = cityBtn.getAttribute('data-rel-city') || 'ALL';
+                    }
                     window.renderReleasePickerItems();
                 });
                 menu.innerHTML = '';
@@ -3410,6 +3430,31 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             const filter = String(window._releasePickCondFilter || 'ALL').toUpperCase();
             chrome.querySelectorAll('[data-rel-cond]').forEach((btn) => {
                 btn.classList.toggle('active', String(btn.getAttribute('data-rel-cond') || '').toUpperCase() === filter);
+            });
+
+            const cityFilter = String(window._releasePickCityFilter || 'ALL').trim().toUpperCase();
+            const cities = [...new Set(items.map((item) => releasePickCityLabel(item.city)).filter(Boolean))]
+                .filter((city) => !isReleasePickCityHidden(city))
+                .sort((a, b) => a.localeCompare(b));
+            if (cityFilter !== 'ALL' && !cities.some((c) => c.toUpperCase() === cityFilter)) {
+                window._releasePickCityFilter = 'ALL';
+            }
+            const cityFilterNow = String(window._releasePickCityFilter || 'ALL').trim().toUpperCase();
+            let cityRow = chrome.querySelector('.rel-pick-cities');
+            if (!cityRow) {
+                cityRow = document.createElement('div');
+                cityRow.className = 'rel-pick-filters rel-pick-cities';
+                const condRow = chrome.querySelector('.rel-pick-cond') || chrome.querySelector('.rel-pick-filters');
+                if (condRow && condRow.nextSibling) chrome.insertBefore(cityRow, condRow.nextSibling);
+                else chrome.insertBefore(cityRow, chrome.firstChild);
+            }
+            cityRow.innerHTML = '<button type="button" data-rel-city="ALL">All cities</button>' +
+                cities.map((city) => {
+                    const safe = String(city).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+                    return '<button type="button" data-rel-city="' + safe + '">' + safe + '</button>';
+                }).join('');
+            cityRow.querySelectorAll('[data-rel-city]').forEach((btn) => {
+                btn.classList.toggle('active', String(btn.getAttribute('data-rel-city') || '').trim().toUpperCase() === cityFilterNow);
             });
 
             const list = chrome.querySelector('.rel-pick-list');
@@ -3422,6 +3467,9 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             items.forEach((item) => {
                 const condUp = String(item.cond || 'USED').toUpperCase();
                 if (filter !== 'ALL' && condUp !== filter) return;
+                const cityLabel = releasePickCityLabel(item.city);
+                if (isReleasePickCityHidden(cityLabel)) return;
+                if (cityFilterNow !== 'ALL' && cityLabel.toUpperCase() !== cityFilterNow) return;
                 const open = window.getReleaseOpenSlots(item.relNo, item.totalStock, editingId);
                 const relUp = String(item.relNo).trim().toUpperCase();
                 const thisKey = itemKey(item);
@@ -4597,7 +4645,7 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
             clone[89] = '';
             clone[90] = '';
             clone[92] = '';
-            clone[93] = true;
+            clone[93] = false;
             clone[94] = '';
 
             try {
