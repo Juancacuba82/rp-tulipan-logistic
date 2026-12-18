@@ -3072,10 +3072,12 @@ window.restoreTripArchiveButtonUI = restoreTripArchiveButtonUI;
         };
 
         window.lockReleaseMetaFromList = function (locked) {
-            ['in-rel-type', 'in-rel-condition', 'in-used-grade'].forEach((id) => {
+            ['in-rel-type', 'in-rel-condition'].forEach((id) => {
                 const el = document.getElementById(id);
                 if (el) el.disabled = !!locked;
             });
+            const gradeEl = document.getElementById('in-used-grade');
+            if (gradeEl) gradeEl.disabled = false;
             const card = document.querySelector('.trip-release-card');
             if (card) card.classList.toggle('rel-meta-locked', !!locked);
         };
