@@ -57,6 +57,8 @@
             .receipt-total-row td { background: #f1f5f9; font-weight: 900; font-size: 1.1rem; }
             img { max-width: 100%; }
             .receipt-driver-note { display: none !important; }
+            .receipt-signatures-wrapper { display: flex !important; flex-direction: row !important; justify-content: space-between; align-items: flex-end; gap: 48px; margin-top: 70px; width: 100%; }
+            .signature-box { width: 45% !important; max-width: 45% !important; flex: 1; text-align: center; margin-top: 0; }
         `;
         container.appendChild(style);
         document.body.appendChild(container);
@@ -238,6 +240,8 @@
             .receipt-table td { padding:8px 10px;border-bottom:1px solid #e2e8f0; }
             .receipt-total-row td { background:#f1f5f9;font-weight:900;font-size:1.1rem; }
             .receipt-driver-note { display: none !important; }
+            .receipt-signatures-wrapper { display:flex !important; flex-direction:row !important; justify-content:space-between; align-items:flex-end; gap:48px; margin-top:70px; width:100%; }
+            .signature-box { width:45% !important; max-width:45% !important; flex:1; text-align:center; margin-top:0; }
         `;
         container.appendChild(style);
         document.body.appendChild(container);

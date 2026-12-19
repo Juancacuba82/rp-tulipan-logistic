@@ -812,14 +812,14 @@
                 ${s('Client', clientContent)}
                 ${billingSectionHtml}
                 ${(data.notes && !options.hideDriverNotes && !options.excludePhotos) ? `<div class="receipt-driver-note" style="margin-top:25px; border-left: 4px solid #b91c1c; padding-left:10px; background:#f8fafc;">${data.notes}</div>` : ''}
-                <div class="receipt-signatures-wrapper">
-                    <div class="signature-box" style="border-top:1px solid #000; text-align:center; position:relative;">
-                        ${data.signature_driver ? `<img src="${data.signature_driver}" style="position:absolute; bottom:10px; left:50%; transform:translateX(-50%); max-height:60px;">` : ''}
-                        ${isJR ? 'JR SUPER CRANE' : 'RP TULIPAN'}
+                <div class="receipt-signatures-wrapper" style="display:flex;flex-direction:row;justify-content:space-between;align-items:flex-end;gap:48px;margin-top:70px;width:100%;">
+                    <div class="signature-box" style="flex:1;width:45%;max-width:45%;text-align:center;position:relative;">
+                        ${data.signature_driver ? `<img src="${data.signature_driver}" alt="" style="display:block;margin:0 auto 6px;max-height:60px;max-width:100%;object-fit:contain;">` : '<div style="height:60px;"></div>'}
+                        <div style="border-top:1px solid #000;padding-top:8px;font-weight:700;">${isJR ? 'JR SUPER CRANE' : 'RP TULIPAN'}</div>
                     </div>
-                    <div class="signature-box" style="border-top:1px solid #000; text-align:center; position:relative;">
-                        ${data.signature ? `<img src="${data.signature}" style="position:absolute; bottom:10px; left:50%; transform:translateX(-50%); max-height:60px;">` : ''}
-                        CUSTOMER
+                    <div class="signature-box" style="flex:1;width:45%;max-width:45%;text-align:center;position:relative;">
+                        ${data.signature ? `<img src="${data.signature}" alt="" style="display:block;margin:0 auto 6px;max-height:60px;max-width:100%;object-fit:contain;">` : '<div style="height:60px;"></div>'}
+                        <div style="border-top:1px solid #000;padding-top:8px;font-weight:700;">CUSTOMER</div>
                     </div>
                 </div>
             </div>
@@ -946,6 +946,8 @@
             .receipt-table td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
             .receipt-total-row td { background: #f1f5f9; font-weight: 900; font-size: 1.1rem; }
             img { max-width: 100%; }
+            .receipt-signatures-wrapper { display: flex !important; flex-direction: row !important; justify-content: space-between; align-items: flex-end; gap: 48px; margin-top: 70px; width: 100%; }
+            .signature-box { width: 45% !important; max-width: 45% !important; flex: 1; text-align: center; margin-top: 0; }
             .collect-at-stop-notice { display: none !important; }
             .receipt-driver-note { display: none !important; }
             @media print {
