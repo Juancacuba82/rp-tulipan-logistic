@@ -37,7 +37,7 @@
         // If it's a very large trip with many photos, we might still want to limit them for the PDF
         // But for now, we include everything as it's being uploaded to Supabase
         
-        container.innerHTML = window.getTripReceiptContent(contentData);
+        container.innerHTML = window.getTripReceiptContent(contentData, { hideDriverNotes: true, ...options });
 
         const style = document.createElement('style');
         style.textContent = `
@@ -56,6 +56,7 @@
             .receipt-table td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
             .receipt-total-row td { background: #f1f5f9; font-weight: 900; font-size: 1.1rem; }
             img { max-width: 100%; }
+            .receipt-driver-note { display: none !important; }
         `;
         container.appendChild(style);
         document.body.appendChild(container);
@@ -125,7 +126,7 @@
             // 1. Generate Receipt PDF (no photos)
             if (!pdfBlob) {
                 if (window.getTripReceiptContent) {
-                    const html = window.getTripReceiptContent(rowData, { excludePhotos: true, companyOverride });
+                    const html = window.getTripReceiptContent(rowData, { excludePhotos: true, hideDriverNotes: true, companyOverride });
                     pdfBlob = await htmlToPDFBlob(html, 'p');
                 } else {
                     pdfBlob = await window.generatePDFFromData(rowData, { isEmailVersion: true, scale: 1.5, quality: 0.8, excludePhotos: true });
@@ -236,6 +237,7 @@
             .receipt-table th { background:#1e293b;color:white;text-align:left;padding:8px 10px;font-size:0.75rem; }
             .receipt-table td { padding:8px 10px;border-bottom:1px solid #e2e8f0; }
             .receipt-total-row td { background:#f1f5f9;font-weight:900;font-size:1.1rem; }
+            .receipt-driver-note { display: none !important; }
         `;
         container.appendChild(style);
         document.body.appendChild(container);

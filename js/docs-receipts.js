@@ -654,7 +654,7 @@
         }
     };
 
-    // options: { excludePhotos: boolean }
+    // options: { excludePhotos: boolean, hideDriverNotes: boolean, companyOverride }
     window.getTripReceiptContent = function (trip, options = {}) {
         if (!trip) return '';
         const takeTax = (trip[49] === true || trip[49] === 'true' || trip[49] === 'YES' || trip[49] === 'on' || trip[49] === 1);
@@ -811,7 +811,7 @@
                 ${s('Equipment', equipmentContent)}
                 ${s('Client', clientContent)}
                 ${billingSectionHtml}
-                ${data.notes ? `<div style="margin-top:25px; border-left: 4px solid #b91c1c; padding-left:10px; background:#f8fafc;">${data.notes}</div>` : ''}
+                ${(data.notes && !options.hideDriverNotes && !options.excludePhotos) ? `<div class="receipt-driver-note" style="margin-top:25px; border-left: 4px solid #b91c1c; padding-left:10px; background:#f8fafc;">${data.notes}</div>` : ''}
                 <div class="receipt-signatures-wrapper">
                     <div class="signature-box" style="border-top:1px solid #000; text-align:center; position:relative;">
                         ${data.signature_driver ? `<img src="${data.signature_driver}" style="position:absolute; bottom:10px; left:50%; transform:translateX(-50%); max-height:60px;">` : ''}
@@ -947,10 +947,12 @@
             .receipt-total-row td { background: #f1f5f9; font-weight: 900; font-size: 1.1rem; }
             img { max-width: 100%; }
             .collect-at-stop-notice { display: none !important; }
+            .receipt-driver-note { display: none !important; }
             @media print {
                 @page { size: A4; margin: 10mm; }
                 body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                 .collect-at-stop-notice { display: none !important; }
+                .receipt-driver-note { display: none !important; }
             }
         `);
         printWin.document.write('</style></head><body>');
